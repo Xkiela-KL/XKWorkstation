@@ -66,6 +66,11 @@ namespace XKWorkstation {
 				options.ExpireTimeSpan = TimeSpan.FromDays(14);
 				options.SlidingExpiration = true;
 				options.Cookie.Name = "XKWorkstation.Auth";
+				// SameAsRequest statt Always: der Dienst bleibt zusätzlich per http://<pi-lan-ip>:5000 im LAN erreichbar.
+				// Hinter Cloudflare Tunnel/Tailscale Funnel meldet ForwardedHeaders das Schema bereits korrekt als https,
+				// wodurch das Cookie dort ohnehin Secure gesetzt wird.
+				options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+				options.Cookie.SameSite = SameSiteMode.Lax;
 			});
 
 			builder.Services.AddAuthorization(options => {
