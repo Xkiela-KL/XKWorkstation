@@ -17,13 +17,18 @@
 
         <nav class="topnav">
             <NavLink href="/" Match="NavLinkMatch.All"><i class="bi bi-grid-1x2-fill"></i><span>Dashboard</span></NavLink>
-            <NavLink href="/einstellungen"><i class="bi bi-gear-fill"></i><span>Einstellungen</span></NavLink>
+            <AuthorizeView Roles="Administrator">
+                <NavLink href="/einstellungen"><i class="bi bi-gear-fill"></i><span>Einstellungen</span></NavLink>
+                <NavLink href="/admin/benutzer"><i class="bi bi-people-fill"></i><span>Benutzer</span></NavLink>
+            </AuthorizeView>
         </nav>
 
         <div class="status-pill @StatusClass" title="@Settings.Current.Host">
             <span class="status-dot"></span>
             <span>@StatusText</span>
         </div>
+
+        <LogoutForm />
     </header>
 
     <main class="page-main">

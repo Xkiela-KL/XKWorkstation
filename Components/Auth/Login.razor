@@ -1,0 +1,104 @@
+@page "/login"
+@layout XKWorkstation.Components.Layout.AuthLayout
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using XKWorkstation.Persistence
+@using XKWorkstation.Identity
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Anmelden – XK Workstation</PageTitle>
+
+<section class="card-x auth-card">
+    <div class="auth-head">
+        <span class="brand-mark">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M13 2 4.2 13.2c-.3.4 0 .8.4.8H11l-1.6 7.3c-.1.5.5.8.8.4L19.8 10c.3-.4 0-.8-.4-.8H13l1.6-6.8c.1-.5-.5-.8-.9-.4Z"
+                      fill="currentColor" />
+            </svg>
+        </span>
+        <h1>XK<b>Workstation</b></h1>
+        <p class="auth-sub">Bitte melde dich an, um fortzufahren.</p>
+    </div>
+
+    @if (_error is not null) {
+        <p class="auth-error"><i class="bi bi-exclamation-triangle-fill"></i> @_error</p>
+    }
+
+    <EditForm Model="Input" FormName="login" OnValidSubmit="LoginUserAsync" method="post">
+        <DataAnnotationsValidator />
+
+        <label class="field">
+            <span>Benutzername oder E-Mail</span>
+            <InputText type="text" @bind-Value="Input.UserNameOrEmail" autocomplete="username" />
+            <ValidationMessage For="() => Input.UserNameOrEmail" />
+        </label>
+
+        <label class="field">
+            <span>Passwort</span>
+            <div class="pw-field">
+                <InputText type="password" id="login-password" @bind-Value="Input.Password" autocomplete="current-password" />
+                <button type="button" class="pw-toggle" tabindex="-1"
+                        onclick="const i=document.getElementById('login-password'); i.type = i.type === 'password' ? 'text' : 'password'; this.querySelector('i').className = i.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';">
+                    <i class="bi bi-eye"></i>
+                </button>
+            </div>
+            <ValidationMessage For="() => Input.Password" />
+        </label>
+
+        <label class="auth-remember">
+            <InputCheckbox @bind-Value="Input.RememberMe" />
+            <span>Angemeldet bleiben</span>
+        </label>
+
+        <button class="btn-x primary auth-submit" type="submit">
+            <i class="bi bi-box-arrow-in-right"></i> Anmelden
+        </button>
+    </EditForm>
+</section>
+
+@code {
+    [SupplyParameterFromForm]
+    private LoginInputModel Input { get; set; } = new();
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private string? _error;
+
+    private async Task LoginUserAsync() {
+        var user = await UserManager.FindByNameAsync(Input.UserNameOrEmail)
+            ?? await UserManager.FindByEmailAsync(Input.UserNameOrEmail);
+
+        if (user is not null) {
+            var result = await SignInManager.PasswordSignInAsync(user.UserName!, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+            if (result.Succeeded) {
+                RedirectManager.RedirectTo(ReturnUrl ?? "/");
+                return;
+            }
+            if (result.IsLockedOut) {
+                _error = "Konto vorübergehend gesperrt (zu viele Fehlversuche). Bitte später erneut versuchen.";
+                return;
+            }
+            if (result.IsNotAllowed) {
+                _error = "Dieses Konto ist deaktiviert.";
+                return;
+            }
+        }
+
+        _error = "Benutzername/E-Mail oder Passwort ist falsch.";
+    }
+
+    private sealed class LoginInputModel {
+        [Required(ErrorMessage = "Bitte Benutzername oder E-Mail angeben.")]
+        public string UserNameOrEmail { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte Passwort angeben.")]
+        public string Password { get; set; } = "";
+
+        public bool RememberMe { get; set; }
+    }
+}

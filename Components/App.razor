@@ -21,10 +21,23 @@
 </head>
 
 <body>
-    <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <Routes @rendermode="PageRenderMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["lib/bootstrap/dist/js/bootstrap.bundle.min.js"]"></script>
     <script src="@Assets["_content/Blazor.Bootstrap/blazor.bootstrap.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // Die Login-Seite braucht statisches SSR (kein Interactive Server), da sie per echtem
+    // Form-POST einen Auth-Cookie setzt - das geht nur, solange die HTTP-Response noch offen ist.
+    private IComponentRenderMode? PageRenderMode =>
+        HttpContext.Request.Path.StartsWithSegments("/login")
+            ? null
+            : new InteractiveServerRenderMode(prerender: false);
+}

@@ -1,0 +1,8 @@
+@* Echter HTML-Form-POST (keine @onclick) - Logout muss außerhalb der SignalR-Circuit auf einer frischen
+   HTTP-Response laufen, damit der Auth-Cookie serverseitig gelöscht werden kann. *@
+<form method="post" action="logout" class="logout-form">
+    <AntiforgeryToken />
+    <button class="btn-x ghost icon-only" type="submit" title="Abmelden">
+        <i class="bi bi-box-arrow-right"></i>
+    </button>
+</form>

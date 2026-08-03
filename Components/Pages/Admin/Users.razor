@@ -1,0 +1,253 @@
+@page "/admin/benutzer"
+@attribute [Authorize(Roles = "Administrator")]
+@inject UserAdminService Admin
+@inject ToastService Toast
+
+<PageTitle>Benutzerverwaltung – XK Workstation</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+
+<div class="dashboard">
+
+    <section class="card-x span-12 settings-head">
+        <div>
+            <h1><i class="bi bi-people-fill"></i> Benutzerverwaltung</h1>
+            <p class="hint">Benutzerkonten anlegen, deaktivieren, Passwörter zurücksetzen und Rollen zuweisen.</p>
+        </div>
+        <div class="settings-actions">
+            <button class="btn-x primary" @onclick="OpenCreate"><i class="bi bi-person-plus-fill"></i> Neuer Benutzer</button>
+        </div>
+    </section>
+
+    <section class="card-x span-12">
+        @if (_users is null) {
+            <p class="hint">Lade Benutzer …</p>
+        }
+        else if (_users.Count == 0) {
+            <p class="empty"><i class="bi bi-people"></i> Keine Benutzer vorhanden.</p>
+        }
+        else {
+            <table class="user-table">
+                <thead>
+                    <tr>
+                        <th>Benutzername</th>
+                        <th>E-Mail</th>
+                        <th>Rollen</th>
+                        <th>Aktiv</th>
+                        <th>Erstellt</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in _users) {
+                        <tr>
+                            <td>@user.UserName</td>
+                            <td>@user.Email</td>
+                            <td>
+                                @foreach (var role in user.Roles) {
+                                    <span class="chip">@role</span>
+                                }
+                            </td>
+                            <td>
+                                <label class="switch">
+                                    <input type="checkbox" checked="@user.IsActive" @onchange="e => OnToggleActiveAsync(user, e)" />
+                                    <span class="slider"></span>
+                                </label>
+                            </td>
+                            <td>@user.CreatedAt.LocalDateTime.ToString("dd.MM.yyyy")</td>
+                            <td class="user-actions">
+                                <button class="btn-x ghost icon-only" title="Rollen ändern" @onclick="() => OpenRoles(user)"><i class="bi bi-person-badge"></i></button>
+                                <button class="btn-x ghost icon-only" title="Passwort zurücksetzen" @onclick="() => OpenResetPassword(user)"><i class="bi bi-key-fill"></i></button>
+                                <button class="btn-x ghost danger icon-only" title="Löschen" @onclick="() => OnDeleteAsync(user)"><i class="bi bi-trash3"></i></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+</div>
+
+@if (_createOpen) {
+    <div class="modal-backdrop" @onclick="() => _createOpen = false">
+        <div class="card-x modal-card" @onclick:stopPropagation="true">
+            <h2>Neuer Benutzer</h2>
+            <div class="form-grid">
+                <label class="field"><span>Benutzername</span><input type="text" @bind="_newUserName" /></label>
+                <label class="field"><span>E-Mail</span><input type="email" @bind="_newEmail" /></label>
+                <label class="field"><span>Passwort</span><input type="password" @bind="_newPassword" /></label>
+                <label class="field">
+                    <span>Rolle</span>
+                    <select @bind="_newRole">
+                        <option value="User">User</option>
+                        <option value="Administrator">Administrator</option>
+                    </select>
+                </label>
+            </div>
+            <div class="settings-actions">
+                <button class="btn-x ghost" @onclick="() => _createOpen = false">Abbrechen</button>
+                <button class="btn-x primary" @onclick="OnCreateAsync">Anlegen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_resetOpen) {
+    <div class="modal-backdrop" @onclick="() => _resetOpen = false">
+        <div class="card-x modal-card" @onclick:stopPropagation="true">
+            <h2>Passwort zurücksetzen – @_targetUser?.UserName</h2>
+            <label class="field"><span>Neues Passwort</span><input type="password" @bind="_resetPassword" /></label>
+            <div class="settings-actions">
+                <button class="btn-x ghost" @onclick="() => _resetOpen = false">Abbrechen</button>
+                <button class="btn-x primary" @onclick="OnResetPasswordAsync">Speichern</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_rolesOpen) {
+    <div class="modal-backdrop" @onclick="() => _rolesOpen = false">
+        <div class="card-x modal-card" @onclick:stopPropagation="true">
+            <h2>Rollen – @_targetUser?.UserName</h2>
+            @foreach (var role in Admin.AvailableRoles) {
+                <label class="auth-remember">
+                    <input type="checkbox" checked="@_editRoles.Contains(role)" @onchange="e => OnRoleToggle(role, e)" />
+                    <span>@role</span>
+                </label>
+            }
+            <div class="settings-actions">
+                <button class="btn-x ghost" @onclick="() => _rolesOpen = false">Abbrechen</button>
+                <button class="btn-x primary" @onclick="OnSaveRolesAsync">Speichern</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ConfirmDialog _confirm = default!;
+    private IReadOnlyList<UserSummary>? _users;
+
+    private bool _createOpen;
+    private string _newUserName = "";
+    private string _newEmail = "";
+    private string _newPassword = "";
+    private string _newRole = "User";
+
+    private bool _resetOpen;
+    private bool _rolesOpen;
+    private UserSummary? _targetUser;
+    private string _resetPassword = "";
+    private HashSet<string> _editRoles = new();
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() {
+        _users = await Admin.GetUsersAsync();
+        StateHasChanged();
+    }
+
+    private void OpenCreate() {
+        _newUserName = "";
+        _newEmail = "";
+        _newPassword = "";
+        _newRole = "User";
+        _createOpen = true;
+    }
+
+    private async Task OnCreateAsync() {
+        if (string.IsNullOrWhiteSpace(_newUserName) || string.IsNullOrWhiteSpace(_newPassword)) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Benutzername und Passwort sind erforderlich." });
+            return;
+        }
+
+        var result = await Admin.CreateUserAsync(_newUserName.Trim(), _newEmail.Trim(), _newPassword, [_newRole]);
+        if (!result.Succeeded) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = string.Join(", ", result.Errors.Select(e => e.Description)) });
+            return;
+        }
+
+        _createOpen = false;
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"Benutzer \"{_newUserName}\" angelegt." });
+        await ReloadAsync();
+    }
+
+    private async Task OnToggleActiveAsync(UserSummary user, ChangeEventArgs e) {
+        var isActive = e.Value is bool b && b;
+        var (success, error) = await Admin.SetActiveAsync(user.Id, isActive);
+        if (!success) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = error ?? "Aktion fehlgeschlagen." });
+        }
+        await ReloadAsync();
+    }
+
+    private async Task OnDeleteAsync(UserSummary user) {
+        var confirmed = await _confirm.ShowAsync(
+            $"Benutzer \"{user.UserName}\" löschen?",
+            "Dieser Vorgang kann nicht rückgängig gemacht werden.",
+            new ConfirmDialogOptions { YesButtonText = "Löschen", YesButtonColor = ButtonColor.Danger, NoButtonText = "Abbrechen" });
+        if (!confirmed)
+            return;
+
+        var result = await Admin.DeleteUserAsync(user.Id);
+        if (!result.Succeeded) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = string.Join(", ", result.Errors.Select(e => e.Description)) });
+            return;
+        }
+
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"Benutzer \"{user.UserName}\" gelöscht." });
+        await ReloadAsync();
+    }
+
+    private void OpenResetPassword(UserSummary user) {
+        _targetUser = user;
+        _resetPassword = "";
+        _resetOpen = true;
+    }
+
+    private async Task OnResetPasswordAsync() {
+        if (_targetUser is null)
+            return;
+        if (string.IsNullOrWhiteSpace(_resetPassword)) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte ein neues Passwort angeben." });
+            return;
+        }
+
+        var result = await Admin.ResetPasswordAsync(_targetUser.Id, _resetPassword);
+        if (!result.Succeeded) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = string.Join(", ", result.Errors.Select(e => e.Description)) });
+            return;
+        }
+
+        _resetOpen = false;
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"Passwort für \"{_targetUser.UserName}\" zurückgesetzt." });
+    }
+
+    private void OpenRoles(UserSummary user) {
+        _targetUser = user;
+        _editRoles = user.Roles.ToHashSet();
+        _rolesOpen = true;
+    }
+
+    private void OnRoleToggle(string role, ChangeEventArgs e) {
+        var isChecked = e.Value is bool b && b;
+        if (isChecked)
+            _editRoles.Add(role);
+        else
+            _editRoles.Remove(role);
+    }
+
+    private async Task OnSaveRolesAsync() {
+        if (_targetUser is null)
+            return;
+
+        var result = await Admin.SetRolesAsync(_targetUser.Id, _editRoles);
+        if (!result.Succeeded) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = string.Join(", ", result.Errors.Select(e => e.Description)) });
+            return;
+        }
+
+        _rolesOpen = false;
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"Rollen für \"{_targetUser.UserName}\" aktualisiert." });
+        await ReloadAsync();
+    }
+}

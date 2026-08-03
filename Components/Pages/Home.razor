@@ -1,4 +1,5 @@
 @page "/"
+@attribute [Authorize]
 @implements IDisposable
 @using System.Globalization
 @inject WorkstationState State
@@ -8,6 +9,7 @@
 @inject SleepTimerService SleepTimer
 @inject ActionLogService Log
 @inject ToastService Toast
+@inject HostPowerService HostPower
 
 <PageTitle>Dashboard – @Settings.Current.Name</PageTitle>
 
@@ -64,32 +66,36 @@
                 }
             </div>
 
-            <div class="actions">
-                @if (State.IsOnline == true) {
-                    <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
-                        <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
-                    </button>
-                    <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
-                        <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
-                    </button>
-                    <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
-                        <i class="bi bi-lock-fill"></i><span>Sperren</span>
-                    </button>
-                    <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
-                        <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
-                    </button>
-                    <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
-                        <i class="bi bi-power"></i><span>Herunterfahren</span>
-                    </button>
-                }
-                else {
-                    <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
-                            disabled="@(_busy || State.Transient == TransientState.Waking)">
-                        <i class="bi bi-lightning-charge-fill"></i>
-                        <span>@(State.Transient == TransientState.Waking ? "Wird gestartet …" : "Einschalten (Wake-on-LAN)")</span>
-                    </button>
-                }
-            </div>
+            <AuthorizeView Roles="Administrator">
+                <Authorized>
+                    <div class="actions">
+                        @if (State.IsOnline == true) {
+                            <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
+                                <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
+                            </button>
+                            <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
+                                <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
+                            </button>
+                            <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
+                                <i class="bi bi-lock-fill"></i><span>Sperren</span>
+                            </button>
+                            <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
+                                <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
+                            </button>
+                            <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
+                                <i class="bi bi-power"></i><span>Herunterfahren</span>
+                            </button>
+                        }
+                        else {
+                            <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
+                                    disabled="@(_busy || State.Transient == TransientState.Waking)">
+                                <i class="bi bi-lightning-charge-fill"></i>
+                                <span>@(State.Transient == TransientState.Waking ? "Wird gestartet …" : "Einschalten (Wake-on-LAN)")</span>
+                            </button>
+                        }
+                    </div>
+                </Authorized>
+            </AuthorizeView>
         </div>
     </section>
 
@@ -139,10 +145,17 @@
                 </div>
             }
         </div>
-        <p class="card-foot">Werte basieren auf der Online-Zeit der Workstation. Verbrauch &amp; Strompreis lassen sich in den <a href="/einstellungen">Einstellungen</a> anpassen.</p>
+        <p class="card-foot">
+            Werte basieren auf der Online-Zeit der Workstation.
+            <AuthorizeView Roles="Administrator">
+                <Authorized>Verbrauch &amp; Strompreis lassen sich in den <a href="/einstellungen">Einstellungen</a> anpassen.</Authorized>
+            </AuthorizeView>
+        </p>
     </section>
 
-    @* ── Energiesparen: Timer & Zeitplan ────────────────────────────── *@
+    @* ── Energiesparen: Timer & Zeitplan (Admin-only) ─────────────────── *@
+    <AuthorizeView Roles="Administrator">
+    <Authorized>
     <section class="card-x span-5">
         <div class="card-head">
             <h2><i class="bi bi-stopwatch"></i> Energiesparen</h2>
@@ -224,6 +237,8 @@
             }
         </div>
     </section>
+    </Authorized>
+    </AuthorizeView>
 
     @* ── Aktivität ──────────────────────────────────────────────────── *@
     <section class="card-x span-7">
@@ -257,41 +272,60 @@
         }
     </section>
 
-    @* ── Quick-Links ────────────────────────────────────────────────── *@
-    <section class="card-x span-5">
-        <div class="card-head">
-            <h2><i class="bi bi-link-45deg"></i> Links</h2>
-            <span class="card-sub">Dienste auf der Workstation</span>
-        </div>
-        @if (Settings.Current.QuickLinks.Count == 0) {
-            <p class="empty"><i class="bi bi-bookmark"></i> Keine Links konfiguriert – füge welche in den <a href="/einstellungen">Einstellungen</a> hinzu.</p>
-        }
-        else {
-            <ul class="links">
-                @foreach (var link in Settings.Current.QuickLinks) {
-                    <li>
-                        <a href="@link.Url" target="_blank" rel="noopener">
-                            <span class="link-icon"><i class="bi bi-box-arrow-up-right"></i></span>
-                            <span class="link-body">
-                                <span class="link-title">@link.Title</span>
-                                <span class="link-url">@link.Url</span>
-                            </span>
-                            <i class="bi bi-chevron-right link-chev"></i>
-                        </a>
-                    </li>
+    @* ── Quick-Links (Admin-only) ──────────────────────────────────── *@
+    <AuthorizeView Roles="Administrator">
+        <Authorized>
+            <section class="card-x span-5">
+                <div class="card-head">
+                    <h2><i class="bi bi-link-45deg"></i> Links</h2>
+                    <span class="card-sub">Dienste auf der Workstation</span>
+                </div>
+                @if (Settings.Current.QuickLinks.Count == 0) {
+                    <p class="empty"><i class="bi bi-bookmark"></i> Keine Links konfiguriert – füge welche in den <a href="/einstellungen">Einstellungen</a> hinzu.</p>
                 }
-            </ul>
-        }
-    </section>
+                else {
+                    <ul class="links">
+                        @foreach (var link in Settings.Current.QuickLinks) {
+                            <li>
+                                <a href="@link.Url" target="_blank" rel="noopener">
+                                    <span class="link-icon"><i class="bi bi-box-arrow-up-right"></i></span>
+                                    <span class="link-body">
+                                        <span class="link-title">@link.Title</span>
+                                        <span class="link-url">@link.Url</span>
+                                    </span>
+                                    <i class="bi bi-chevron-right link-chev"></i>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            @* ── Host (Raspberry Pi) ───────────────────────────────────── *@
+            <section class="card-x span-5">
+                <div class="card-head">
+                    <h2><i class="bi bi-cpu-fill"></i> Host (Raspberry Pi)</h2>
+                    <span class="card-sub">Steuert den Server, auf dem diese App läuft</span>
+                </div>
+                <button class="btn-x ghost danger" @onclick="OnHostShutdownClicked" disabled="@_hostBusy">
+                    <i class="bi bi-power"></i> Raspberry herunterfahren
+                </button>
+            </section>
+        </Authorized>
+    </AuthorizeView>
 
 </div>
 
 @code {
     private static readonly int[] QuickMinutes = { 15, 30, 60, 90, 120 };
 
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
     private ConfirmDialog _confirm = default!;
     private bool _busy;
     private bool _infoBusy;
+    private bool _hostBusy;
     private PowerAction _timerAction = PowerAction.Sleep;
     private int _customMinutes = 30;
 
@@ -332,8 +366,19 @@
             await RunActionAsync(PowerAction.Wake);
     }
 
+    private async Task<bool> RequireAdminAsync() {
+        var authState = await AuthStateTask;
+        if (authState.User.IsInRole("Administrator"))
+            return true;
+        Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = "Keine Berechtigung für diese Aktion." });
+        return false;
+    }
+
     private async Task RunActionAsync(PowerAction action) {
         if (_busy)
+            return;
+
+        if (!await RequireAdminAsync())
             return;
 
         if (action is PowerAction.Shutdown or PowerAction.Restart) {
@@ -381,7 +426,38 @@
         }
     }
 
-    private void StartTimer(int minutes) {
+    private async Task OnHostShutdownClicked() {
+        if (_hostBusy)
+            return;
+
+        if (!await RequireAdminAsync())
+            return;
+
+        var confirmed = await _confirm.ShowAsync(
+            "Raspberry herunterfahren?",
+            "Der Server, auf dem diese App läuft, wird sofort heruntergefahren. Die Weboberfläche ist danach nicht mehr erreichbar, bis das Gerät manuell wieder eingeschaltet wird.",
+            new ConfirmDialogOptions {
+                YesButtonText = "Herunterfahren",
+                YesButtonColor = ButtonColor.Danger,
+                NoButtonText = "Abbrechen"
+            });
+        if (!confirmed)
+            return;
+
+        _hostBusy = true;
+        StateHasChanged();
+        try {
+            var (success, message) = await HostPower.ShutdownAsync();
+            Toast.Notify(new ToastMessage { Type = success ? ToastType.Success : ToastType.Danger, Message = message });
+        }
+        finally {
+            _hostBusy = false;
+        }
+    }
+
+    private async Task StartTimer(int minutes) {
+        if (!await RequireAdminAsync())
+            return;
         if (minutes <= 0 || minutes > 1440) {
             Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte 1 – 1440 Minuten angeben." });
             return;
@@ -393,13 +469,17 @@
 
     // ── Täglicher Zeitplan ───────────────────────────────────────────
 
-    private void OnDailyEnabledChanged(ChangeEventArgs e) {
+    private async Task OnDailyEnabledChanged(ChangeEventArgs e) {
+        if (!await RequireAdminAsync())
+            return;
         var settings = Settings.Clone();
         settings.DailySleepEnabled = e.Value is bool b && b;
         Settings.Save(settings);
     }
 
-    private void OnDailyTimeChanged(ChangeEventArgs e) {
+    private async Task OnDailyTimeChanged(ChangeEventArgs e) {
+        if (!await RequireAdminAsync())
+            return;
         if (TimeOnly.TryParse(e.Value?.ToString(), out var time)) {
             var settings = Settings.Clone();
             settings.DailySleepTime = time;
@@ -407,7 +487,9 @@
         }
     }
 
-    private void OnDailyActionChanged(ChangeEventArgs e) {
+    private async Task OnDailyActionChanged(ChangeEventArgs e) {
+        if (!await RequireAdminAsync())
+            return;
         if (Enum.TryParse<PowerAction>(e.Value?.ToString(), out var action)) {
             var settings = Settings.Clone();
             settings.DailySleepAction = action;
