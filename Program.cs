@@ -1,0 +1,50 @@
+using System.Globalization;
+using XKWorkstation.Components;
+using XKWorkstation.Services;
+
+namespace XKWorkstation {
+	public class Program {
+		public static void Main(string[] args) {
+			var culture = new CultureInfo("de-DE");
+			CultureInfo.DefaultThreadCurrentCulture = culture;
+			CultureInfo.DefaultThreadCurrentUICulture = culture;
+
+			var builder = WebApplication.CreateBuilder(args);
+
+			// Add services to the container.
+			builder.Services.AddRazorComponents()
+				.AddInteractiveServerComponents();
+			builder.Services.AddBlazorBootstrap();
+
+			builder.Services.AddSingleton<SettingsService>();
+			builder.Services.AddSingleton<WorkstationState>();
+			builder.Services.AddSingleton<ActionLogService>();
+			builder.Services.AddSingleton<WakeOnLanService>();
+			builder.Services.AddSingleton<RemoteCommandService>();
+			builder.Services.AddSingleton<PowerControlService>();
+			builder.Services.AddSingleton<SleepTimerService>();
+			builder.Services.AddSingleton<StatusMonitorService>();
+			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
+
+			var app = builder.Build();
+
+			// Configure the HTTP request pipeline.
+			if (!app.Environment.IsDevelopment()) {
+				app.UseExceptionHandler("/Error");
+				// The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
+				app.UseHsts();
+			}
+
+			app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+			app.UseHttpsRedirection();
+
+			app.UseAntiforgery();
+
+			app.MapStaticAssets();
+			app.MapRazorComponents<App>()
+				.AddInteractiveServerRenderMode();
+
+			app.Run();
+		}
+	}
+}

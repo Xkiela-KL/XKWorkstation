@@ -1,0 +1,68 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject WorkstationState State
+@inject SettingsService Settings
+
+<div class="shell">
+    <header class="topbar">
+        <a class="brand" href="/">
+            <span class="brand-mark">
+                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M13 2 4.2 13.2c-.3.4 0 .8.4.8H11l-1.6 7.3c-.1.5.5.8.8.4L19.8 10c.3-.4 0-.8-.4-.8H13l1.6-6.8c.1-.5-.5-.8-.9-.4Z"
+                          fill="currentColor" />
+                </svg>
+            </span>
+            <span class="brand-text">XK<b>Workstation</b></span>
+        </a>
+
+        <nav class="topnav">
+            <NavLink href="/" Match="NavLinkMatch.All"><i class="bi bi-grid-1x2-fill"></i><span>Dashboard</span></NavLink>
+            <NavLink href="/einstellungen"><i class="bi bi-gear-fill"></i><span>Einstellungen</span></NavLink>
+        </nav>
+
+        <div class="status-pill @StatusClass" title="@Settings.Current.Host">
+            <span class="status-dot"></span>
+            <span>@StatusText</span>
+        </div>
+    </header>
+
+    <main class="page-main">
+        @Body
+    </main>
+</div>
+
+<Toasts class="p-3" AutoHide="true" Delay="5000" Placement="ToastsPlacement.BottomRight" />
+
+<div id="blazor-error-ui" data-nosnippet>
+    Ein unerwarteter Fehler ist aufgetreten.
+    <a href="." class="reload">Neu laden</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private string StatusClass => State switch {
+        { Transient: TransientState.Waking } => "waking",
+        { Transient: TransientState.Stopping } => "waking",
+        { IsOnline: true } => "online",
+        { IsOnline: false } => "offline",
+        _ => "unknown"
+    };
+
+    private string StatusText => State switch {
+        { Transient: TransientState.Waking } => "Startet …",
+        { Transient: TransientState.Stopping } => "Fährt herunter …",
+        { IsOnline: true } => State.LatencyMs is { } ms ? $"Online · {ms} ms" : "Online",
+        { IsOnline: false } => "Offline",
+        _ => "Prüfe …"
+    };
+
+    protected override void OnInitialized() {
+        State.Changed += OnStateChanged;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        State.Changed -= OnStateChanged;
+    }
+}

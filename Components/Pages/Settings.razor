@@ -1,0 +1,157 @@
+@page "/einstellungen"
+@inject SettingsService SettingsService
+@inject RemoteCommandService Remote
+@inject ToastService Toast
+
+<PageTitle>Einstellungen – @SettingsService.Current.Name</PageTitle>
+
+<div class="dashboard">
+
+    <section class="card-x span-12 settings-head">
+        <div>
+            <h1><i class="bi bi-gear-fill"></i> Einstellungen</h1>
+            <p class="hint">Alle Änderungen werden lokal als JSON gespeichert und sofort übernommen.</p>
+        </div>
+        <div class="settings-actions">
+            <button class="btn-x ghost" @onclick="TestConnectionAsync" disabled="@_testing">
+                <i class="bi bi-plug @(_testing ? "spin" : null)"></i> Verbindung testen
+            </button>
+            <button class="btn-x primary" @onclick="Save">
+                <i class="bi bi-check-lg"></i> Speichern
+            </button>
+        </div>
+    </section>
+
+    <section class="card-x span-6">
+        <div class="card-head">
+            <h2><i class="bi bi-hdd-network"></i> Verbindung</h2>
+            <span class="card-sub">Workstation &amp; SSH</span>
+        </div>
+        <div class="form-grid">
+            <label class="field">
+                <span>Anzeigename</span>
+                <input type="text" @bind="_edit.Name" placeholder="XK Workstation" />
+            </label>
+            <label class="field">
+                <span>IP-Adresse / Hostname</span>
+                <input type="text" @bind="_edit.Host" placeholder="192.168.1.100" />
+            </label>
+            <label class="field">
+                <span>MAC-Adresse (Wake-on-LAN)</span>
+                <input type="text" @bind="_edit.MacAddress" placeholder="AA:BB:CC:DD:EE:FF" />
+            </label>
+            <label class="field">
+                <span>SSH-Benutzer</span>
+                <input type="text" @bind="_edit.SshUser" placeholder="user" />
+            </label>
+            <label class="field">
+                <span>SSH-Port</span>
+                <input type="number" min="1" max="65535" @bind="_edit.SshPort" />
+            </label>
+            <label class="field">
+                <span>Ping-Intervall (Sekunden)</span>
+                <input type="number" min="2" max="120" @bind="_edit.PollIntervalSeconds" />
+            </label>
+        </div>
+        <p class="hint"><i class="bi bi-key"></i> Die Authentifizierung nutzt den SSH-Key des Systems, auf dem diese App läuft (kein Passwort nötig).</p>
+    </section>
+
+    <section class="card-x span-6">
+        <div class="card-head">
+            <h2><i class="bi bi-lightning-charge"></i> Energie</h2>
+            <span class="card-sub">Basis für die Kostenschätzung</span>
+        </div>
+        <div class="form-grid">
+            <label class="field">
+                <span>Ø-Verbrauch der Workstation (Watt)</span>
+                <input type="number" min="1" max="5000" @bind="_edit.AvgWatts" />
+            </label>
+            <label class="field">
+                <span>Strompreis (€ / kWh)</span>
+                <input type="number" step="0.01" min="0" max="5" @bind="_edit.PricePerKwh" />
+            </label>
+        </div>
+        <p class="hint">
+            <i class="bi bi-info-circle"></i>
+            Tipp: Den realen Verbrauch misst du am genauesten mit einem Zwischenstecker-Messgerät.
+            Typische Werte: Office-PC ≈ 80 W, Gaming-/Workstation unter Last ≈ 300–500 W.
+        </p>
+    </section>
+
+    <section class="card-x span-12">
+        <div class="card-head">
+            <h2><i class="bi bi-link-45deg"></i> Quick-Links</h2>
+            <span class="card-sub">Dienste, die auf dem Dashboard verlinkt werden</span>
+        </div>
+        <div class="link-editor">
+            @foreach (var link in _edit.QuickLinks) {
+                var current = link;
+                <div class="link-row">
+                    <input type="text" @bind="current.Title" placeholder="Titel (z. B. Gitea)" />
+                    <input type="text" @bind="current.Url" placeholder="http://192.168.1.100:3000" />
+                    <button class="btn-x ghost danger icon-only" title="Link entfernen" @onclick="() => _edit.QuickLinks.Remove(current)">
+                        <i class="bi bi-trash3"></i>
+                    </button>
+                </div>
+            }
+            <button class="btn-x ghost" @onclick="AddLink"><i class="bi bi-plus-lg"></i> Link hinzufügen</button>
+        </div>
+    </section>
+
+</div>
+
+@code {
+    private WorkstationSettings _edit = new();
+    private bool _testing;
+
+    protected override void OnInitialized() {
+        _edit = SettingsService.Clone();
+    }
+
+    private void AddLink() => _edit.QuickLinks.Add(new QuickLink());
+
+    private void Save() {
+        if (string.IsNullOrWhiteSpace(_edit.Host)) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte eine IP-Adresse oder einen Hostnamen angeben." });
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_edit.MacAddress)) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte eine MAC-Adresse für Wake-on-LAN angeben." });
+            return;
+        }
+
+        _edit.Name = string.IsNullOrWhiteSpace(_edit.Name) ? "XK Workstation" : _edit.Name.Trim();
+        _edit.Host = _edit.Host.Trim();
+        _edit.MacAddress = _edit.MacAddress.Trim();
+        _edit.SshUser = _edit.SshUser.Trim();
+        _edit.QuickLinks.RemoveAll(l => string.IsNullOrWhiteSpace(l.Title) && string.IsNullOrWhiteSpace(l.Url));
+
+        SettingsService.Save(_edit);
+        _edit = SettingsService.Clone();
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = "Einstellungen gespeichert." });
+    }
+
+    private async Task TestConnectionAsync() {
+        if (_testing)
+            return;
+
+        // Erst speichern, damit der Test die aktuellen Eingaben nutzt.
+        Save();
+
+        _testing = true;
+        StateHasChanged();
+        try {
+            var result = await Remote.RunAsync("echo XK_OK", 12);
+            if (result.Success && result.StdOut.Contains("XK_OK")) {
+                Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = "SSH-Verbindung erfolgreich!" });
+            }
+            else {
+                var error = string.IsNullOrWhiteSpace(result.StdErr) ? $"Exit-Code {result.ExitCode}" : result.StdErr;
+                Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = $"SSH-Verbindung fehlgeschlagen: {error}" });
+            }
+        }
+        finally {
+            _testing = false;
+        }
+    }
+}

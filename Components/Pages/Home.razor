@@ -1,0 +1,467 @@
+@page "/"
+@implements IDisposable
+@using System.Globalization
+@inject WorkstationState State
+@inject SettingsService Settings
+@inject PowerControlService Power
+@inject StatusMonitorService Monitor
+@inject SleepTimerService SleepTimer
+@inject ActionLogService Log
+@inject ToastService Toast
+
+<PageTitle>Dashboard – @Settings.Current.Name</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+
+<div class="dashboard">
+
+    @* ── Hero: Status & Power-Steuerung ─────────────────────────────── *@
+    <section class="card-x hero span-12">
+        <div class="hero-left">
+            <button class="orb @OrbClass" @onclick="OnOrbClicked" disabled="@(_busy || State.IsOnline is null)"
+                    title="@(State.IsOnline == false ? "Workstation einschalten" : "Status")">
+                <span class="orb-ring"></span>
+                <i class="bi bi-power"></i>
+            </button>
+            <div class="orb-caption">@OrbCaption</div>
+        </div>
+
+        <div class="hero-right">
+            <div class="hero-head">
+                <h1>@Settings.Current.Name</h1>
+                <span class="host-tag"><i class="bi bi-hdd-network"></i> @Settings.Current.Host</span>
+            </div>
+            <p class="hero-status @StatusTextClass">@StatusHeadline</p>
+
+            <div class="chips">
+                @if (State.IsOnline == true) {
+                    @if (State.LatencyMs is { } ms) {
+                        <span class="chip"><i class="bi bi-broadcast-pin"></i> @ms ms Ping</span>
+                    }
+                    @if (State.OnlineSince is { } since) {
+                        <span class="chip"><i class="bi bi-clock-history"></i> Online seit @FormatDuration(DateTimeOffset.Now - since)</span>
+                    }
+                    @if (State.RemoteInfo is { } info) {
+                        @if (!string.IsNullOrEmpty(info.ComputerName)) {
+                            <span class="chip"><i class="bi bi-pc-display"></i> @info.ComputerName</span>
+                        }
+                        @if (info.BootTimeUtc is { } boot) {
+                            <span class="chip"><i class="bi bi-hourglass-split"></i> Uptime @FormatDuration(DateTimeOffset.UtcNow - boot)</span>
+                        }
+                        @if (info.CpuLoadPercent is { } cpu) {
+                            <span class="chip"><i class="bi bi-cpu"></i> CPU @cpu.ToString("0") %</span>
+                        }
+                        @if (info.MemUsedPercent is { } mem) {
+                            <span class="chip"><i class="bi bi-memory"></i> RAM @mem.ToString("0") %</span>
+                        }
+                    }
+                    <button class="chip chip-btn" @onclick="RefreshInfoAsync" disabled="@_infoBusy" title="Systeminfos aktualisieren">
+                        <i class="bi bi-arrow-repeat @(_infoBusy ? "spin" : null)"></i> Aktualisieren
+                    </button>
+                }
+                else if (State.IsOnline == false) {
+                    <span class="chip muted"><i class="bi bi-moon"></i> Die Workstation spart gerade Strom</span>
+                }
+            </div>
+
+            <div class="actions">
+                @if (State.IsOnline == true) {
+                    <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
+                        <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
+                    </button>
+                    <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
+                        <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
+                    </button>
+                    <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
+                        <i class="bi bi-lock-fill"></i><span>Sperren</span>
+                    </button>
+                    <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
+                        <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
+                    </button>
+                    <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
+                        <i class="bi bi-power"></i><span>Herunterfahren</span>
+                    </button>
+                }
+                else {
+                    <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
+                            disabled="@(_busy || State.Transient == TransientState.Waking)">
+                        <i class="bi bi-lightning-charge-fill"></i>
+                        <span>@(State.Transient == TransientState.Waking ? "Wird gestartet …" : "Einschalten (Wake-on-LAN)")</span>
+                    </button>
+                }
+            </div>
+        </div>
+    </section>
+
+    @* ── Energie-Statistik ──────────────────────────────────────────── *@
+    <section class="card-x span-7">
+        @{
+            var stats = Monitor.GetDayStats(7);
+            var today = stats[^1];
+            var weekHours = stats.Sum(s => s.Hours);
+            var watts = Settings.Current.AvgWatts;
+            var price = Settings.Current.PricePerKwh;
+            var maxHours = Math.Max(stats.Max(s => s.Hours), 1);
+        }
+        <div class="card-head">
+            <h2><i class="bi bi-lightning-charge"></i> Energie</h2>
+            <span class="card-sub">Laufzeit &amp; geschätzte Kosten</span>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat">
+                <span class="stat-label">Heute</span>
+                <span class="stat-value">@today.Hours.ToString("0.0") h</span>
+                <span class="stat-foot">@Kwh(today.Hours, watts).ToString("0.00") kWh · @Cost(today.Hours, watts, price).ToString("0.00") €</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Letzte 7 Tage</span>
+                <span class="stat-value">@weekHours.ToString("0.0") h</span>
+                <span class="stat-foot">@Kwh(weekHours, watts).ToString("0.00") kWh · @Cost(weekHours, watts, price).ToString("0.00") €</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Hochrechnung / Monat</span>
+                <span class="stat-value">@((Cost(weekHours, watts, price) / 7 * 30.4).ToString("0.00")) €</span>
+                <span class="stat-foot">bei Ø @watts.ToString("0") W &amp; @price.ToString("0.00") €/kWh</span>
+            </div>
+        </div>
+
+        <div class="bars">
+            @foreach (var day in stats) {
+                var pct = Math.Max(day.Hours / maxHours * 100, 2);
+                var isToday = day.Day == DateOnly.FromDateTime(DateTime.Now);
+                <div class="bar-col" title="@day.Day.ToString("dddd, dd.MM."): @day.Hours.ToString("0.0") h online">
+                    <span class="bar-value">@day.Hours.ToString("0.0")</span>
+                    <div class="bar-track">
+                        <div class="bar-fill @(isToday ? "today" : null)" style="height:@Inv(pct)%"></div>
+                    </div>
+                    <span class="bar-label">@day.Day.ToString("ddd")</span>
+                </div>
+            }
+        </div>
+        <p class="card-foot">Werte basieren auf der Online-Zeit der Workstation. Verbrauch &amp; Strompreis lassen sich in den <a href="/einstellungen">Einstellungen</a> anpassen.</p>
+    </section>
+
+    @* ── Energiesparen: Timer & Zeitplan ────────────────────────────── *@
+    <section class="card-x span-5">
+        <div class="card-head">
+            <h2><i class="bi bi-stopwatch"></i> Energiesparen</h2>
+            <span class="card-sub">Timer &amp; täglicher Zeitplan</span>
+        </div>
+
+        @if (SleepTimer.IsActive) {
+            var remaining = SleepTimer.Remaining ?? TimeSpan.Zero;
+            var frac = SleepTimer.TotalDuration is { TotalSeconds: > 0 } total
+                ? remaining.TotalSeconds / total.TotalSeconds
+                : 0;
+            <div class="countdown">
+                <div class="ring-wrap">
+                    <svg viewBox="0 0 120 120">
+                        <circle class="ring-bg" cx="60" cy="60" r="52" />
+                        <circle class="ring-fg" cx="60" cy="60" r="52"
+                                stroke-dasharray="326.73"
+                                stroke-dashoffset="@Inv(326.73 * (1 - frac))" />
+                    </svg>
+                    <div class="ring-text">
+                        <span class="ring-time">@FormatCountdown(remaining)</span>
+                        <span class="ring-action">@PowerControlService.DisplayName(SleepTimer.ActiveAction!.Value)</span>
+                    </div>
+                </div>
+                <p class="countdown-note">@PowerControlService.DisplayName(SleepTimer.ActiveAction!.Value) um <b>@SleepTimer.EndsAt?.ToString("HH:mm") Uhr</b></p>
+                <button class="btn-x ghost danger" @onclick="() => SleepTimer.Cancel()">
+                    <i class="bi bi-x-lg"></i> Timer abbrechen
+                </button>
+            </div>
+        }
+        else {
+            <div class="seg">
+                <button class="@SegClass(PowerAction.Sleep)" @onclick="() => _timerAction = PowerAction.Sleep">Ruhemodus</button>
+                <button class="@SegClass(PowerAction.Hibernate)" @onclick="() => _timerAction = PowerAction.Hibernate">Ruhezustand</button>
+                <button class="@SegClass(PowerAction.Shutdown)" @onclick="() => _timerAction = PowerAction.Shutdown">Herunterfahren</button>
+            </div>
+
+            <div class="quick-chips">
+                @foreach (var minutes in QuickMinutes) {
+                    var m = minutes;
+                    <button class="chip chip-btn" @onclick="() => StartTimer(m)" disabled="@(State.IsOnline != true)">@m Min</button>
+                }
+            </div>
+
+            <div class="custom-timer">
+                <input type="number" min="1" max="1440" @bind="_customMinutes" />
+                <span>Minuten</span>
+                <button class="btn-x primary" @onclick="() => StartTimer(_customMinutes)" disabled="@(State.IsOnline != true)">
+                    <i class="bi bi-play-fill"></i> Starten
+                </button>
+            </div>
+            @if (State.IsOnline != true) {
+                <p class="hint"><i class="bi bi-info-circle"></i> Timer sind verfügbar, sobald die Workstation online ist.</p>
+            }
+        }
+
+        <div class="divider"></div>
+
+        <div class="daily">
+            <div class="daily-head">
+                <div>
+                    <h3><i class="bi bi-calendar-check"></i> Täglicher Ruhemodus</h3>
+                    <p class="hint">Versetzt die Workstation jeden Tag automatisch in den Energiesparmodus, falls sie noch läuft.</p>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" checked="@Settings.Current.DailySleepEnabled" @onchange="OnDailyEnabledChanged" />
+                    <span class="slider"></span>
+                </label>
+            </div>
+            @if (Settings.Current.DailySleepEnabled) {
+                <div class="daily-config">
+                    <input type="time" value="@Settings.Current.DailySleepTime.ToString("HH\\:mm")" @onchange="OnDailyTimeChanged" />
+                    <select value="@Settings.Current.DailySleepAction" @onchange="OnDailyActionChanged">
+                        <option value="@PowerAction.Sleep">Ruhemodus</option>
+                        <option value="@PowerAction.Hibernate">Ruhezustand</option>
+                        <option value="@PowerAction.Shutdown">Herunterfahren</option>
+                    </select>
+                </div>
+            }
+        </div>
+    </section>
+
+    @* ── Aktivität ──────────────────────────────────────────────────── *@
+    <section class="card-x span-7">
+        <div class="card-head">
+            <h2><i class="bi bi-activity"></i> Aktivität</h2>
+            @if (Log.Snapshot().Count > 0) {
+                <button class="chip chip-btn" @onclick="ClearLog" title="Protokoll leeren"><i class="bi bi-trash3"></i> Leeren</button>
+            }
+        </div>
+        @{ var entries = Log.Snapshot().Take(12).ToList(); }
+        @if (entries.Count == 0) {
+            <p class="empty"><i class="bi bi-journal"></i> Noch keine Aktivitäten aufgezeichnet.</p>
+        }
+        else {
+            <ul class="activity">
+                @foreach (var entry in entries) {
+                    <li>
+                        <span class="act-icon @(entry.Success ? (entry.IsSystem ? "sys" : "ok") : "err")">
+                            <i class="bi @(entry.Success ? (entry.IsSystem ? "bi-activity" : "bi-check-lg") : "bi-x-lg")"></i>
+                        </span>
+                        <div class="act-body">
+                            <span class="act-title">@entry.Title</span>
+                            @if (!string.IsNullOrWhiteSpace(entry.Detail)) {
+                                <span class="act-detail">@entry.Detail</span>
+                            }
+                        </div>
+                        <span class="act-time" title="@entry.Timestamp.ToString("dd.MM.yyyy HH:mm:ss")">@Rel(entry.Timestamp)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    @* ── Quick-Links ────────────────────────────────────────────────── *@
+    <section class="card-x span-5">
+        <div class="card-head">
+            <h2><i class="bi bi-link-45deg"></i> Links</h2>
+            <span class="card-sub">Dienste auf der Workstation</span>
+        </div>
+        @if (Settings.Current.QuickLinks.Count == 0) {
+            <p class="empty"><i class="bi bi-bookmark"></i> Keine Links konfiguriert – füge welche in den <a href="/einstellungen">Einstellungen</a> hinzu.</p>
+        }
+        else {
+            <ul class="links">
+                @foreach (var link in Settings.Current.QuickLinks) {
+                    <li>
+                        <a href="@link.Url" target="_blank" rel="noopener">
+                            <span class="link-icon"><i class="bi bi-box-arrow-up-right"></i></span>
+                            <span class="link-body">
+                                <span class="link-title">@link.Title</span>
+                                <span class="link-url">@link.Url</span>
+                            </span>
+                            <i class="bi bi-chevron-right link-chev"></i>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+</div>
+
+@code {
+    private static readonly int[] QuickMinutes = { 15, 30, 60, 90, 120 };
+
+    private ConfirmDialog _confirm = default!;
+    private bool _busy;
+    private bool _infoBusy;
+    private PowerAction _timerAction = PowerAction.Sleep;
+    private int _customMinutes = 30;
+
+    // ── Statusdarstellung ────────────────────────────────────────────
+
+    private string OrbClass => State switch {
+        { Transient: TransientState.Waking } => "waking",
+        { Transient: TransientState.Stopping } => "stopping",
+        { IsOnline: true } => "online",
+        { IsOnline: false } => "offline",
+        _ => "unknown"
+    };
+
+    private string OrbCaption => State switch {
+        { Transient: TransientState.Waking } => "startet …",
+        { Transient: TransientState.Stopping } => "fährt herunter …",
+        { IsOnline: true } => "eingeschaltet",
+        { IsOnline: false } => "zum Einschalten tippen",
+        _ => "prüfe Status …"
+    };
+
+    private string StatusTextClass => State.IsOnline == true ? "ok" : "off";
+
+    private string StatusHeadline => State switch {
+        { Transient: TransientState.Waking } => "Die Workstation wird gestartet – einen Moment …",
+        { Transient: TransientState.Stopping } => "Die Workstation wird beendet …",
+        { IsOnline: true } => "Online und einsatzbereit.",
+        { IsOnline: false } => "Offline – bereit zum Aufwecken per Wake-on-LAN.",
+        _ => "Status wird ermittelt …"
+    };
+
+    private string SegClass(PowerAction action) => _timerAction == action ? "seg-btn active" : "seg-btn";
+
+    // ── Aktionen ─────────────────────────────────────────────────────
+
+    private async Task OnOrbClicked() {
+        if (State.IsOnline == false && State.Transient != TransientState.Waking)
+            await RunActionAsync(PowerAction.Wake);
+    }
+
+    private async Task RunActionAsync(PowerAction action) {
+        if (_busy)
+            return;
+
+        if (action is PowerAction.Shutdown or PowerAction.Restart) {
+            var name = PowerControlService.DisplayName(action);
+            var confirmed = await _confirm.ShowAsync(
+                $"{name}?",
+                action == PowerAction.Shutdown
+                    ? "Die Workstation wird sofort heruntergefahren. Nicht gespeicherte Daten gehen verloren."
+                    : "Die Workstation wird sofort neu gestartet. Nicht gespeicherte Daten gehen verloren.",
+                new ConfirmDialogOptions {
+                    YesButtonText = name,
+                    YesButtonColor = action == PowerAction.Shutdown ? ButtonColor.Danger : ButtonColor.Warning,
+                    NoButtonText = "Abbrechen"
+                });
+            if (!confirmed)
+                return;
+        }
+
+        _busy = true;
+        StateHasChanged();
+        try {
+            var (success, message) = await Power.ExecuteAsync(action);
+            Toast.Notify(new ToastMessage {
+                Type = success ? ToastType.Success : ToastType.Danger,
+                Message = message
+            });
+        }
+        finally {
+            _busy = false;
+        }
+    }
+
+    private async Task RefreshInfoAsync() {
+        if (_infoBusy)
+            return;
+        _infoBusy = true;
+        StateHasChanged();
+        try {
+            var ok = await Power.QueryInfoAsync();
+            if (!ok)
+                Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Systeminfos konnten nicht abgerufen werden." });
+        }
+        finally {
+            _infoBusy = false;
+        }
+    }
+
+    private void StartTimer(int minutes) {
+        if (minutes <= 0 || minutes > 1440) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte 1 – 1440 Minuten angeben." });
+            return;
+        }
+        SleepTimer.Start(_timerAction, minutes);
+    }
+
+    private void ClearLog() => Log.Clear();
+
+    // ── Täglicher Zeitplan ───────────────────────────────────────────
+
+    private void OnDailyEnabledChanged(ChangeEventArgs e) {
+        var settings = Settings.Clone();
+        settings.DailySleepEnabled = e.Value is bool b && b;
+        Settings.Save(settings);
+    }
+
+    private void OnDailyTimeChanged(ChangeEventArgs e) {
+        if (TimeOnly.TryParse(e.Value?.ToString(), out var time)) {
+            var settings = Settings.Clone();
+            settings.DailySleepTime = time;
+            Settings.Save(settings);
+        }
+    }
+
+    private void OnDailyActionChanged(ChangeEventArgs e) {
+        if (Enum.TryParse<PowerAction>(e.Value?.ToString(), out var action)) {
+            var settings = Settings.Clone();
+            settings.DailySleepAction = action;
+            Settings.Save(settings);
+        }
+    }
+
+    // ── Helfer ───────────────────────────────────────────────────────
+
+    private static string Inv(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static double Kwh(double hours, double watts) => hours * watts / 1000.0;
+
+    private static double Cost(double hours, double watts, double price) => Kwh(hours, watts) * price;
+
+    private static string FormatDuration(TimeSpan t) {
+        if (t < TimeSpan.Zero)
+            t = TimeSpan.Zero;
+        if (t.TotalDays >= 1)
+            return $"{(int)t.TotalDays} T {t.Hours} Std";
+        if (t.TotalHours >= 1)
+            return $"{(int)t.TotalHours} Std {t.Minutes} Min";
+        return $"{Math.Max(t.Minutes, 1)} Min";
+    }
+
+    private static string FormatCountdown(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
+
+    private static string Rel(DateTimeOffset time) {
+        var delta = DateTimeOffset.Now - time;
+        if (delta < TimeSpan.FromMinutes(1))
+            return "gerade eben";
+        if (delta < TimeSpan.FromHours(1))
+            return $"vor {(int)delta.TotalMinutes} Min";
+        if (delta < TimeSpan.FromHours(24))
+            return $"vor {(int)delta.TotalHours} Std";
+        return time.ToString("dd.MM. HH:mm");
+    }
+
+    // ── Lebenszyklus ─────────────────────────────────────────────────
+
+    protected override void OnInitialized() {
+        State.Changed += OnAnythingChanged;
+        SleepTimer.Changed += OnAnythingChanged;
+        Log.Changed += OnAnythingChanged;
+        Settings.Changed += OnAnythingChanged;
+    }
+
+    private void OnAnythingChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        State.Changed -= OnAnythingChanged;
+        SleepTimer.Changed -= OnAnythingChanged;
+        Log.Changed -= OnAnythingChanged;
+        Settings.Changed -= OnAnythingChanged;
+    }
+}
