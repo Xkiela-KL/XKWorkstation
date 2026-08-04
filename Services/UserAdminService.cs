@@ -73,8 +73,11 @@ namespace XKWorkstation.Services {
 			if (user is null)
 				return IdentityResult.Failed(new IdentityError { Description = "Benutzer nicht gefunden." });
 
-			await _users.RemovePasswordAsync(user);
-			return await _users.AddPasswordAsync(user, newPassword);
+			// ResetPasswordAsync validiert das neue Passwort gegen die Policy und schreibt den Hash erst
+			// danach, atomar. Im Gegensatz zu Remove+AddPasswordAsync kann ein ungültiges neues Passwort
+			// das Konto dadurch nicht mehr mit PasswordHash=NULL zurücklassen (siehe Issue #1).
+			var token = await _users.GeneratePasswordResetTokenAsync(user);
+			return await _users.ResetPasswordAsync(user, token, newPassword);
 		}
 
 		public async Task<IdentityResult> SetRolesAsync(string userId, IEnumerable<string> roles) {
