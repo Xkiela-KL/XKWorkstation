@@ -34,10 +34,10 @@
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    // Die Login-Seite braucht statisches SSR (kein Interactive Server), da sie per echtem
-    // Form-POST einen Auth-Cookie setzt - das geht nur, solange die HTTP-Response noch offen ist.
+    // Login und die eigene Passwortänderung brauchen statisches SSR (kein Interactive Server), da sie
+    // per echtem Form-POST den Auth-Cookie neu setzen - das geht nur, solange die Response noch offen ist.
     private IComponentRenderMode? PageRenderMode =>
-        HttpContext.Request.Path.StartsWithSegments("/login")
+        HttpContext.Request.Path.StartsWithSegments("/login") || HttpContext.Request.Path.StartsWithSegments("/konto")
             ? null
             : new InteractiveServerRenderMode(prerender: false);
 }

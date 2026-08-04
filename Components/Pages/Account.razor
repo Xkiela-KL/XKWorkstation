@@ -1,0 +1,107 @@
+@page "/konto"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using XKWorkstation.Persistence
+@using XKWorkstation.Identity
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Mein Konto – XK Workstation</PageTitle>
+
+<div class="dashboard">
+    <section class="card-x span-12 settings-head">
+        <div>
+            <h1><i class="bi bi-person-circle"></i> Mein Konto</h1>
+            <p class="hint">Eigenes Passwort ändern. Andere Benutzerkonten kann nur ein Administrator verwalten.</p>
+        </div>
+    </section>
+
+    <section class="card-x span-6">
+        @if (_error is not null) {
+            <p class="auth-error"><i class="bi bi-exclamation-triangle-fill"></i> @_error</p>
+        }
+        @if (_success) {
+            <p class="account-success"><i class="bi bi-check-circle-fill"></i> Passwort wurde geändert.</p>
+        }
+
+        <EditForm Model="Input" FormName="change-password" OnValidSubmit="ChangePasswordAsync" method="post">
+            <DataAnnotationsValidator />
+
+            <label class="field">
+                <span>Aktuelles Passwort</span>
+                <InputText type="password" @bind-Value="Input.CurrentPassword" autocomplete="current-password" />
+                <ValidationMessage For="() => Input.CurrentPassword" />
+            </label>
+
+            <label class="field">
+                <span>Neues Passwort</span>
+                <InputText type="password" @bind-Value="Input.NewPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.NewPassword" />
+            </label>
+
+            <label class="field">
+                <span>Neues Passwort bestätigen</span>
+                <InputText type="password" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.ConfirmPassword" />
+            </label>
+
+            <button class="btn-x primary" type="submit">
+                <i class="bi bi-check-lg"></i> Passwort ändern
+            </button>
+        </EditForm>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    [SupplyParameterFromQuery]
+    private string? Changed { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string? _error;
+    private bool _success;
+
+    protected override void OnInitialized() {
+        _success = Changed == "1";
+    }
+
+    private async Task ChangePasswordAsync() {
+        var user = await UserManager.GetUserAsync(HttpContext.User);
+        if (user is null) {
+            _error = "Benutzer nicht gefunden.";
+            return;
+        }
+
+        // ChangePasswordAsync validiert das aktuelle Passwort UND die Policy des neuen Passworts,
+        // bevor irgendetwas geschrieben wird - im Gegensatz zu Remove+AddPasswordAsync kann das Konto
+        // dadurch bei einem ungültigen neuen Passwort nicht beschädigt werden (siehe Issue #1).
+        var result = await UserManager.ChangePasswordAsync(user, Input.CurrentPassword, Input.NewPassword);
+        if (!result.Succeeded) {
+            _error = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        // Cookie mit dem neuen Security-Stamp aktualisieren, sonst würde die Revalidierung
+        // den Nutzer innerhalb von 30s wieder abmelden.
+        await SignInManager.RefreshSignInAsync(user);
+        RedirectManager.RedirectTo("/konto?Changed=1");
+    }
+
+    private sealed class InputModel {
+        [Required(ErrorMessage = "Bitte aktuelles Passwort angeben.")]
+        public string CurrentPassword { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte neues Passwort angeben.")]
+        public string NewPassword { get; set; } = "";
+
+        [Required(ErrorMessage = "Bitte neues Passwort bestätigen.")]
+        [Compare(nameof(NewPassword), ErrorMessage = "Die Passwörter stimmen nicht überein.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

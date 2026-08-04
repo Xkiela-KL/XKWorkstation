@@ -66,36 +66,32 @@
                 }
             </div>
 
-            <AuthorizeView Roles="Administrator">
-                <Authorized>
-                    <div class="actions">
-                        @if (State.IsOnline == true) {
-                            <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
-                                <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
-                            </button>
-                            <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
-                                <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
-                            </button>
-                            <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
-                                <i class="bi bi-lock-fill"></i><span>Sperren</span>
-                            </button>
-                            <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
-                                <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
-                            </button>
-                            <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
-                                <i class="bi bi-power"></i><span>Herunterfahren</span>
-                            </button>
-                        }
-                        else {
-                            <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
-                                    disabled="@(_busy || State.Transient == TransientState.Waking)">
-                                <i class="bi bi-lightning-charge-fill"></i>
-                                <span>@(State.Transient == TransientState.Waking ? "Wird gestartet …" : "Einschalten (Wake-on-LAN)")</span>
-                            </button>
-                        }
-                    </div>
-                </Authorized>
-            </AuthorizeView>
+            <div class="actions">
+                @if (State.IsOnline == true) {
+                    <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
+                        <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
+                    </button>
+                    <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
+                        <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
+                    </button>
+                    <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
+                        <i class="bi bi-lock-fill"></i><span>Sperren</span>
+                    </button>
+                    <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
+                        <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
+                    </button>
+                    <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
+                        <i class="bi bi-power"></i><span>Herunterfahren</span>
+                    </button>
+                }
+                else {
+                    <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
+                            disabled="@(_busy || State.Transient == TransientState.Waking)">
+                        <i class="bi bi-lightning-charge-fill"></i>
+                        <span>@(State.Transient == TransientState.Waking ? "Wird gestartet …" : "Einschalten (Wake-on-LAN)")</span>
+                    </button>
+                }
+            </div>
         </div>
     </section>
 
@@ -378,9 +374,8 @@
         if (_busy)
             return;
 
-        if (!await RequireAdminAsync())
-            return;
-
+        // Alle authentifizierten Rollen dürfen die Workstation-Power-Buttons nutzen (im Gegensatz zu
+        // Energiesparen-Zeitplan, Quick-Links und Raspberry-Shutdown, die weiterhin Administrator-only sind).
         if (action is PowerAction.Shutdown or PowerAction.Restart) {
             var name = PowerControlService.DisplayName(action);
             var confirmed = await _confirm.ShowAsync(

@@ -902,6 +902,18 @@ input:focus, select:focus {
     padding: 0.6rem 0.8rem;
     font-size: 0.88rem;
 }
+.account-success {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ok);
+    background: rgba(52, 211, 153, 0.1);
+    border: 1px solid rgba(52, 211, 153, 0.3);
+    border-radius: var(--radius-sm);
+    padding: 0.6rem 0.8rem;
+    font-size: 0.88rem;
+    margin-bottom: 0.9rem;
+}
 .pw-field { position: relative; display: flex; }
 .pw-field input { flex: 1; padding-right: 2.4rem; }
 .pw-toggle {
