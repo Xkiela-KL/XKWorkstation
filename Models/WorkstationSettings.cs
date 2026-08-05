@@ -4,6 +4,11 @@ namespace XKWorkstation.Models {
 		public string Url { get; set; } = "";
 	}
 
+	public sealed class ClaudeProject {
+		public string Title { get; set; } = "";
+		public string Path { get; set; } = "";
+	}
+
 	public sealed class WorkstationSettings {
 		public string Name { get; set; } = "My Workstation";
 		public string Host { get; set; } = "";
@@ -25,5 +30,6 @@ namespace XKWorkstation.Models {
 		public PowerAction DailySleepAction { get; set; } = PowerAction.Sleep;
 
 		public List<QuickLink> QuickLinks { get; set; } = new();
+		public List<ClaudeProject> ClaudeProjects { get; set; } = new();
 	}
 }

@@ -99,6 +99,27 @@
         </div>
     </section>
 
+    <section class="card-x span-12">
+        <div class="card-head">
+            <h2><i class="bi bi-terminal"></i> Claude-Projekte</h2>
+            <span class="card-sub">Ordner, die sich per "Claude RC starten" im Dashboard öffnen lassen</span>
+        </div>
+        <div class="link-editor">
+            @foreach (var project in _edit.ClaudeProjects) {
+                var current = project;
+                <div class="link-row">
+                    <input type="text" @bind="current.Title" placeholder="Titel (z. B. ZombieGame)" />
+                    <input type="text" @bind="current.Path" placeholder="C:\Repository\Unreal Engine\ZombieGame" />
+                    <button class="btn-x ghost danger icon-only" title="Projekt entfernen" @onclick="() => _edit.ClaudeProjects.Remove(current)">
+                        <i class="bi bi-trash3"></i>
+                    </button>
+                </div>
+            }
+            <button class="btn-x ghost" @onclick="AddClaudeProject"><i class="bi bi-plus-lg"></i> Projekt hinzufügen</button>
+        </div>
+        <p class="hint"><i class="bi bi-info-circle"></i> Der Pfad muss auf der Workstation selbst existieren (lokaler Windows-Pfad, nicht auf dem Raspberry Pi).</p>
+    </section>
+
 </div>
 
 @code {
@@ -110,6 +131,8 @@
     }
 
     private void AddLink() => _edit.QuickLinks.Add(new QuickLink());
+
+    private void AddClaudeProject() => _edit.ClaudeProjects.Add(new ClaudeProject());
 
     private void Save() {
         if (string.IsNullOrWhiteSpace(_edit.Host)) {
@@ -126,6 +149,7 @@
         _edit.MacAddress = _edit.MacAddress.Trim();
         _edit.SshUser = _edit.SshUser.Trim();
         _edit.QuickLinks.RemoveAll(l => string.IsNullOrWhiteSpace(l.Title) && string.IsNullOrWhiteSpace(l.Url));
+        _edit.ClaudeProjects.RemoveAll(p => string.IsNullOrWhiteSpace(p.Title) && string.IsNullOrWhiteSpace(p.Path));
 
         SettingsService.Save(_edit);
         _edit = SettingsService.Clone();

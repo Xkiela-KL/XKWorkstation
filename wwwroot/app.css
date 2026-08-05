@@ -766,7 +766,7 @@ h1, h2, h3 { margin: 0; }
     gap: 0.55rem;
 }
 
-.links a {
+.links a, .link-btn {
     display: flex;
     align-items: center;
     gap: 0.85rem;
@@ -777,10 +777,20 @@ h1, h2, h3 { margin: 0; }
     color: var(--text);
     transition: all 0.18s ease;
 }
-.links a:hover {
+.links a:hover, .link-btn:not(:disabled):hover {
     background: rgba(129, 140, 248, 0.1);
     border-color: rgba(129, 140, 248, 0.4);
     transform: translateX(3px);
+}
+.link-btn {
+    width: 100%;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.link-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .link-icon {
