@@ -91,6 +91,7 @@ namespace XKWorkstation {
 			builder.Services.AddSingleton<RemoteCommandService>();
 			builder.Services.AddSingleton<PowerControlService>();
 			builder.Services.AddSingleton<ClaudeRcService>();
+			builder.Services.AddSingleton<PortfolioStatsService>();
 			builder.Services.AddSingleton<SleepTimerService>();
 			builder.Services.AddSingleton<StatusMonitorService>();
 			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
