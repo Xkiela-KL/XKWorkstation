@@ -36,8 +36,9 @@
 
     // Login und die eigene Passwortänderung brauchen statisches SSR (kein Interactive Server), da sie
     // per echtem Form-POST den Auth-Cookie neu setzen - das geht nur, solange die Response noch offen ist.
+    // Die Seiten sind mit [ExcludeFromInteractiveRouting] markiert: Das erzwingt auch bei Navigation aus
+    // einer interaktiven Seite heraus einen vollen Seitenaufruf. Eine reine Pfadprüfung griff nur beim
+    // ersten Request, danach lief /konto im Circuit ohne HttpContext (NullReferenceException beim Absenden).
     private IComponentRenderMode? PageRenderMode =>
-        HttpContext.Request.Path.StartsWithSegments("/login") || HttpContext.Request.Path.StartsWithSegments("/konto")
-            ? null
-            : new InteractiveServerRenderMode(prerender: false);
+        HttpContext.AcceptsInteractiveRouting() ? new InteractiveServerRenderMode(prerender: false) : null;
 }
