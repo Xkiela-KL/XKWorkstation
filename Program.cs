@@ -48,7 +48,7 @@ namespace XKWorkstation {
 					options.Password.RequiredLength = 8;
 					options.Password.RequireNonAlphanumeric = false;
 					options.Password.RequireUppercase = true;
-					options.Password.RequireLowercase = true;
+					options.Password.RequireLowercase = false;
 					options.Password.RequireDigit = true;
 					options.Password.RequiredUniqueChars = 4;
 					options.Lockout.MaxFailedAccessAttempts = 5;
