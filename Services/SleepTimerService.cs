@@ -11,6 +11,8 @@ namespace XKWorkstation.Services {
 		private readonly object _lock = new();
 		private Timer? _timer;
 		private int _postponements;
+		// Wird bei Start/Abbruch erhöht: ein während der Prüfung abgebrochener Timer darf nicht wieder aufleben.
+		private int _generation;
 
 		public const int MaxPostponements = 6;
 		public static readonly TimeSpan PostponeBy = TimeSpan.FromMinutes(10);
@@ -44,6 +46,7 @@ namespace XKWorkstation.Services {
 			lock (_lock) {
 				_timer?.Dispose();
 				_postponements = 0;
+				_generation++;
 				ActiveAction = action;
 				TotalDuration = TimeSpan.FromMinutes(minutes);
 				EndsAt = DateTimeOffset.Now + TotalDuration.Value;
@@ -57,6 +60,7 @@ namespace XKWorkstation.Services {
 			bool wasActive;
 			lock (_lock) {
 				wasActive = ActiveAction is not null;
+				_generation++;
 				_timer?.Dispose();
 				_timer = null;
 				ActiveAction = null;
@@ -70,9 +74,11 @@ namespace XKWorkstation.Services {
 
 		private void OnTick(object? state) {
 			PowerAction? due = null;
+			var generation = 0;
 			lock (_lock) {
 				if (ActiveAction is not null && EndsAt is not null && DateTimeOffset.Now >= EndsAt) {
 					due = ActiveAction;
+					generation = _generation;
 					_timer?.Dispose();
 					_timer = null;
 					ActiveAction = null;
@@ -83,7 +89,7 @@ namespace XKWorkstation.Services {
 
 			if (due is { } action) {
 				_log.Add("Timer abgelaufen", $"{PowerControlService.DisplayName(action)} wird ausgeführt", isSystem: true);
-				_ = Task.Run(() => RunDueAsync(action));
+				_ = Task.Run(() => RunDueAsync(action, generation));
 			}
 			Changed?.Invoke();
 		}
@@ -92,7 +98,7 @@ namespace XKWorkstation.Services {
 		/// Meldet der Orchestrator laufende Arbeit, wird die Aktion verschoben statt erzwungen –
 		/// höchstens <see cref="MaxPostponements"/>-mal, danach verfällt der Timer mit Protokolleintrag.
 		/// </summary>
-		private async Task RunDueAsync(PowerAction action) {
+		private async Task RunDueAsync(PowerAction action, int generation) {
 			var (outcome, message) = await _power.ExecuteAsync(action, "Timer");
 			if (outcome != ActionOutcome.Blocked) {
 				_postponements = 0;
@@ -104,8 +110,8 @@ namespace XKWorkstation.Services {
 				return;
 			}
 			lock (_lock) {
-				if (ActiveAction is not null)
-					return; // inzwischen neu gestellt
+				if (ActiveAction is not null || _generation != generation)
+					return; // inzwischen neu gestellt oder abgebrochen
 				ActiveAction = action;
 				TotalDuration = PostponeBy;
 				EndsAt = DateTimeOffset.Now + PostponeBy;

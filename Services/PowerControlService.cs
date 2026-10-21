@@ -86,7 +86,7 @@ namespace XKWorkstation.Services {
 					reservation = gate.ReservationGroup;
 					var proceed = gate.Decision switch {
 						PowerGateDecision.Blocked => force && !automatic,
-						PowerGateDecision.Unreachable => force && !automatic || automatic && _orchestratorOptions.AutomaticPowerWhenUnreachable,
+						PowerGateDecision.Unreachable => force && !automatic || automatic && (_orchestratorOptions.AutomaticPowerWhenUnreachable || await NoUserLoggedOnAsync()),
 						_ => true
 					};
 					if (!proceed) {
@@ -140,6 +140,19 @@ namespace XKWorkstation.Services {
 				await ReleaseReservationAsync(reservation, gateActor);
 				return (ActionOutcome.Failed, ex.Message);
 			}
+		}
+
+		/// <summary>
+		/// Der Orchestrator läuft nur in einer angemeldeten Benutzersitzung. Ist niemand angemeldet (z. B. nach einem
+		/// Neustart), kann dort auch keine Agentenarbeit laufen – dann darf der Zeitplan trotz fehlendem Orchestrator wirken.
+		/// "quser" endet ohne Sitzungen mit Exit-Code 1 und leerer Ausgabe.
+		/// </summary>
+		private async Task<bool> NoUserLoggedOnAsync() {
+			var result = await _remote.RunAsync("quser", 10);
+			var none = !result.TimedOut && result.ExitCode == 1 && string.IsNullOrWhiteSpace(result.StdOut);
+			if (none)
+				_log.Add("Energieaktion ohne Orchestrator", "Kein Benutzer an der Workstation angemeldet – keine laufende Agentenarbeit möglich.", isSystem: true);
+			return none;
 		}
 
 		private async Task ReleaseReservationAsync(string? group, ActorDto actor) {
