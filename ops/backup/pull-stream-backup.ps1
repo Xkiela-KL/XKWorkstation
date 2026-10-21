@@ -1,4 +1,4 @@
-# Tägliche Datensicherung der Workstation-App vom Pi auf die Workstation (außerhalb der SD-Karte).
+﻿# Tägliche Datensicherung der Workstation-App vom Pi auf die Workstation (außerhalb der SD-Karte).
 # Führt stream-backup.py per SSH aus: Die Sicherung entsteht im Speicher des Pi und wird gestreamt; auf dem Pi
 # wird nichts geschrieben. Jede Sicherung wird mit einem Integritätstest der Datenbank erzeugt. Gelöscht wird hier nichts.
 param(

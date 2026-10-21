@@ -1,4 +1,4 @@
-# Holt die Pi-Sicherungen auf die Workstation (Kopie außerhalb der SD-Karte).
+﻿# Holt die Pi-Sicherungen auf die Workstation (Kopie außerhalb der SD-Karte).
 # Läuft als Scheduled Task "XKWorkstation Backup Pull" (täglich und bei Anmeldung).
 # Die Archive sind klein (KB-Bereich); hier wird nichts gelöscht.
 $ErrorActionPreference = 'Stop'

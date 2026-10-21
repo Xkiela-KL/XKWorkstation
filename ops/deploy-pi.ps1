@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Deployt den committeten Stand von XKWorkstation auf den Pi (xkworkstation.service, /opt/homedashboard).
   Sicherung → Restore-Probe → Build aus sauberem Checkout → Token → Austausch → Prüfung. Rollback: -Rollback <prev-ordner>.
@@ -50,7 +50,7 @@ try {
 $commit | Set-Content "$release\COMMIT" -Encoding ascii
 
 Step 'Orchestrator-Token'
-$secrets = Join-Path $env:LOCALAPPDATA 'XKOrchestrator\secrets.json'
+$secrets = Join-Path $env:USERPROFILE '.xkorchestrator\secrets.json'
 if (Test-Path $secrets) {
 	$token = (Get-Content $secrets -Raw | ConvertFrom-Json).machineToken
 	$token | & ssh @ssh $Target 'umask 077; cat > /opt/homedashboard/data/orchestrator.token.new && mv /opt/homedashboard/data/orchestrator.token.new /opt/homedashboard/data/orchestrator.token'
