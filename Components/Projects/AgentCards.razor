@@ -84,7 +84,7 @@
     [Parameter, EditorRequired] public AgentMapModel Map { get; set; } = default!;
 
     // Reihenfolge wie im Lagebild: rot zuerst, dann Arbeitsbereiche, dann wartend.
-    private List<PlacedAgent> Agents => Map.Agents.Where(a => a.Agent.State != "Registered").OrderBy(a => a.Zone).ThenByDescending(a => a.Since).ToList();
+    private List<PlacedAgent> Agents => Map.Agents.Where(a => a.Agent.State != "Registered" && a.Zone != AgentZone.Resting).OrderBy(a => a.Zone).ThenByDescending(a => a.Since).ToList();
 
     private static string GitLine(WorktreeGitDto g, bool isMain) {
         var parts = new List<string>();

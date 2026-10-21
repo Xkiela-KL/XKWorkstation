@@ -1335,3 +1335,10 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
     .conflict-radar li { grid-template-columns: 3.5rem minmax(0, 1fr); }
     .conflict-radar .cr-where, .conflict-radar .cr-flag { grid-column: 2; }
 }
+.resting-strip { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: -0.4rem 0 1.1rem; font-size: 0.8rem; }
+.resting-strip .rs-title { color: var(--text-faint); margin-right: 0.3rem; }
+.resting-strip .rs-chip { background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); border-radius: 99px; padding: 0.1rem 0.6rem; color: var(--text-dim); }
+.resting-strip .rs-chip:hover { color: var(--text); }
+.my-queue li { grid-template-columns: 11rem 12rem 1fr auto auto; }
+.my-queue .q-ack { font-size: 0.75rem; }
+@media (max-width: 900px) { .my-queue li { grid-template-columns: 1fr auto; } }

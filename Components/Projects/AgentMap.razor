@@ -26,7 +26,7 @@
 }
 
 <div class="agent-map" role="list" aria-label="Lagebild der Agents">
-    @foreach (var zone in Zones) {
+    @foreach (var zone in Zones.Where(z => z != AgentZone.Resting)) {
         var here = m.Agents.Where(a => a.Zone == zone).ToList();
         if (here.Count == 0 && !AlwaysShown.Contains(zone))
             continue;
@@ -81,6 +81,16 @@
         </section>
     }
 </div>
+@{ var resting = m.Agents.Where(a => a.Zone == AgentZone.Resting).ToList(); }
+@if (resting.Count > 0) {
+    <div class="resting-strip" aria-label="Ruht: erledigt bis zur nächsten Runde">
+        <span class="rs-title"><i class="bi bi-moon"></i> Ruht (@resting.Count)</span>
+        @foreach (var rest in resting) {
+            <a class="rs-chip" href="@($"/projects/{ProjectId}/agents/{Uri.EscapeDataString(rest.Agent.Id)}")"
+               title="@(rest.Agent.AckUtc is not null ? "als erledigt markiert" : "in der App angesehen")">@rest.Label</a>
+        }
+    </div>
+}
 @if (m.Agents.Count == 0) {
     <p class="empty"><i class="bi bi-moon-stars"></i> Gerade ist kein Agent aktiv.@(m.EndedRecently > 0 ? $" ({m.EndedRecently} in den letzten 24 Std beendet)" : "")</p>
 }
@@ -99,6 +109,9 @@
                     <a class="q-who" href="@($"/projects/{ProjectId}/agents/{Uri.EscapeDataString(q.Agent.Id)}")">@q.Label</a>
                     <span class="q-text">@(q.Agent.WaitSummary ?? q.Agent.EndReason ?? "–")</span>
                     <span class="q-time" title="@Fmt.Abs(q.Since)">wartet seit @Fmt.Rel(q.Since).Replace("vor ", "")</span>
+                    @if (CanAcknowledge && q.Zone == AgentZone.AwaitsFinish) {
+                        <button class="chip chip-btn q-ack" title="Erledigt – verschwindet bis zur nächsten Runde" @onclick="() => OnAcknowledge.InvokeAsync(q)"><i class="bi bi-check2"></i> Erledigt</button>
+                    }
                 </li>
             }
         </ul>
@@ -112,6 +125,8 @@
     [Parameter, EditorRequired] public AgentMapModel Model { get; set; } = default!;
     [Parameter, EditorRequired] public string ProjectId { get; set; } = "";
     [Parameter] public EditorDto? Editor { get; set; }
+    [Parameter] public bool CanAcknowledge { get; set; }
+    [Parameter] public EventCallback<PlacedAgent> OnAcknowledge { get; set; }
 
     private string EditorLine => Editor!.State switch {
         "Running" => $"Editor läuft · {(Editor.DirtyKnown ? $"{Editor.DirtyPackages.Count} ungespeichert" : "Dirty-Zustand unbekannt")}",

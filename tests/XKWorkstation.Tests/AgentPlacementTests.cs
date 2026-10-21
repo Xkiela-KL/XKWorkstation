@@ -99,6 +99,18 @@ namespace XKWorkstation.Tests {
 		}
 
 		[Fact]
+		public void AcknowledgedOrSeenFinishedAgentsRest() {
+			var acked = Agent("a", "wt-a", state: "Waiting"); acked.WaitKind = "Test"; acked.WaitUtc = Now.AddMinutes(-20); acked.AckUtc = Now.AddMinutes(-5);
+			var seen = Agent("b", "wt-b", state: "Waiting"); seen.WaitKind = "Review"; seen.WaitUtc = Now.AddMinutes(-20); seen.SeenUtc = Now.AddMinutes(-2);
+			var seenTest = Agent("c", "wt-c", state: "Waiting"); seenTest.WaitKind = "Test"; seenTest.WaitUtc = Now.AddMinutes(-20); seenTest.SeenUtc = Now.AddMinutes(-2);
+			var newRound = Agent("d", "wt-d", state: "Waiting"); newRound.WaitKind = "Review"; newRound.AckUtc = Now.AddMinutes(-30); newRound.WaitUtc = Now.AddMinutes(-1);
+			var m = Map(new ProjectSnapshot { Id = "bl", Agents = [acked, seen, seenTest, newRound] });
+			Assert.Equal(AgentZone.Resting, m.Agents.Single(a => a.Label == "wt-a").Zone);
+			Assert.Equal(AgentZone.Resting, m.Agents.Single(a => a.Label == "wt-b").Zone);
+			Assert.Equal(AgentZone.AwaitsFinish, m.Agents.Single(a => a.Label == "wt-c").Zone);
+			Assert.Equal(AgentZone.AwaitsFinish, m.Agents.Single(a => a.Label == "wt-d").Zone);
+		}
+		[Fact]
 		public void TwoSessionsInSameWorktreeGetDistinctLabels() {
 			var p = new ProjectSnapshot { Id = "bl", Agents = [Agent("aaaa1111", "main"), Agent("bbbb2222", "main")] };
 			var labels = Map(p).Agents.Select(a => a.Label).ToList();

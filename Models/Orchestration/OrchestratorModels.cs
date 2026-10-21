@@ -167,6 +167,8 @@ namespace XKWorkstation.Models.Orchestration {
 		public int? Turns { get; set; }
 		public string? AppStatus { get; set; }
 		public string? AppCategory { get; set; }
+		public DateTimeOffset? AckUtc { get; set; }
+		public DateTimeOffset? SeenUtc { get; set; }
 	}
 
 	public sealed class JobDto {

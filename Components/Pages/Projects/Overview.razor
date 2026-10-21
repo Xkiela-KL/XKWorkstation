@@ -20,7 +20,7 @@ else {
     @* ── Zustände getrennt: PC, Orchestrator, Editor, MCP, Agents ───────────────── *@
     @* ── Lagebild: wo stehen die Agents gerade? ────────────────────────────── *@
     var map = AgentPlacement.Compute(p, Projection.Latest?.HostLeases ?? [], DateTimeOffset.UtcNow);
-    <AgentMap Model="@map" ProjectId="@p.Id" Editor="@p.Editor" />
+    <AgentMap Model="@map" ProjectId="@p.Id" Editor="@p.Editor" CanAcknowledge="@CanOperate" OnAcknowledge="AcknowledgeAsync" />
     <ConflictRadar Git="@p.Git" Project="@p" />
     <AgentCards Project="@p" Map="@map" />
     <WorktreeChanges Project="@p" />
@@ -439,6 +439,9 @@ else {
         if (ok)
             await RunAsync(() => Commands.ReconcileLeaseAsync(User, l.GroupId), "Quarantäne aufgehoben.");
     }
+
+    private Task AcknowledgeAsync(PlacedAgent a) =>
+        RunAsync(() => Commands.AcknowledgeAsync(User, a.Agent.Id), $"„{a.Label}“ als erledigt markiert.");
 
     private Task ResolveAsync(ReservationDto r, string resolution) =>
         RunAsync(() => Commands.ResolveReservationAsync(User, r.Id, resolution), "Reservierung geklärt.");

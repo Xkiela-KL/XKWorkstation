@@ -6,7 +6,7 @@ namespace XKWorkstation.Services.Orchestration {
 	/// NeedsYou (rot): Frage, Erlaubnis, Fehler, Absturz – braucht sofort eine Reaktion.
 	/// AwaitsFinish (blau): Test/Abnahme oder fertig zur Durchsicht.
 	/// </summary>
-	public enum AgentZone { NeedsYou, Editor, Cpp, Build, WaitBuild, WaitEditor, AwaitsFinish, Other, Unclear }
+	public enum AgentZone { NeedsYou, Editor, Cpp, Build, WaitBuild, WaitEditor, AwaitsFinish, Other, Unclear, Resting }
 
 	public sealed record PlacedAgent(
 		AgentDto Agent,
@@ -58,7 +58,8 @@ namespace XKWorkstation.Services.Orchestration {
 					"Registered" or "Silent" => AgentZone.Unclear,
 					_ when queued.Any(l => l.Resource.EndsWith("/cpp-build", StringComparison.Ordinal)) => AgentZone.WaitBuild,
 					_ when queued.Any(l => l.Resource.StartsWith("editor/", StringComparison.Ordinal)) => AgentZone.WaitEditor,
-					"Waiting" => a.WaitKind is "Question" or "Problem" ? AgentZone.NeedsYou : AgentZone.AwaitsFinish,
+					"Waiting" when a.WaitKind is "Question" or "Problem" => AgentZone.NeedsYou,
+					"Waiting" => IsSettled(a) ? AgentZone.Resting : AgentZone.AwaitsFinish,
 					_ when holdsBuild || freshArea == "Build" && a.CurrentTool is not null => AgentZone.Build,
 					_ when holdsEditor || freshArea == "Editor" => AgentZone.Editor,
 					_ when freshArea == "Cpp" => AgentZone.Cpp,
@@ -111,6 +112,17 @@ namespace XKWorkstation.Services.Orchestration {
 			}
 		}
 
+		/// <summary>
+		/// Erledigt: ausdrücklich quittiert (gilt bis zur nächsten beendeten Runde) oder – bei „fertig, drüberschauen“ –
+		/// nach der letzten Antwort in der App angesehen. Testbitten brauchen eine Quittung oder Antwort.
+		/// </summary>
+		public static bool IsSettled(AgentDto a) {
+			var waitSince = a.WaitUtc ?? a.LastEventUtc;
+			if (a.AckUtc is { } ack && (waitSince is null || ack >= waitSince))
+				return true;
+			return a.WaitKind is null or "Review" && a.SeenUtc is { } seen && waitSince is { } w && seen > w;
+		}
+
 		private static bool IsRecentCrash(AgentDto a, DateTimeOffset now) =>
 			a.State == "Crashed" && a.EndedUtc is { } e && now - e < TimeSpan.FromHours(1);
 
@@ -140,6 +152,7 @@ namespace XKWorkstation.Services.Orchestration {
 			AgentZone.NeedsYou => ("Braucht dich jetzt", "bi-exclamation-octagon-fill", "keine offenen Fragen, Fehler oder Erlaubnisse"),
 			AgentZone.AwaitsFinish => ("Wartet auf Abschluss", "bi-flag-fill", "nichts zum Testen oder Durchsehen"),
 			AgentZone.Other => ("Arbeitet", "bi-lightning-charge", "sonstige Arbeit"),
+			AgentZone.Resting => ("Ruht", "bi-moon", "erledigt, bis zur nächsten Runde"),
 			_ => ("Unklar", "bi-question-circle", "ohne aktuelle Meldung")
 		};
 	}

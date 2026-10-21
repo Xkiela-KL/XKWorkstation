@@ -73,6 +73,9 @@ namespace XKWorkstation.Services.Orchestration {
 		public Task<OrchestratorReply> RegisterAgentAsync(string projectId, string name, string? worktreeId, string provider, ActorDto actor) =>
 			PostAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/agents", new { name, worktreeId, provider, actor });
 
+		public Task<OrchestratorReply> AcknowledgeAgentAsync(string agentId, ActorDto actor) =>
+			PostAsync($"api/v1/agents/{Uri.EscapeDataString(agentId)}/acknowledge", new { actor });
+
 		public Task<OrchestratorReply> RemoveAgentAsync(string agentId, ActorDto actor) =>
 			PostAsync($"api/v1/agents/{Uri.EscapeDataString(agentId)}/remove", new { actor });
 

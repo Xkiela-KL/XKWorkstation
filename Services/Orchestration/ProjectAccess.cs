@@ -66,6 +66,9 @@ namespace XKWorkstation.Services.Orchestration {
 		public Task<OrchestratorReply> RegisterAgentAsync(ClaimsPrincipal user, string projectId, string name, string? worktreeId, string provider) =>
 			Run(user, ProjectAccess.CanOperate, "Agent registriert", name, a => _client.RegisterAgentAsync(projectId, name, worktreeId, provider, a));
 
+		public Task<OrchestratorReply> AcknowledgeAsync(ClaimsPrincipal user, string agentId) =>
+			Run(user, ProjectAccess.CanOperate, "Als erledigt markiert", agentId, a => _client.AcknowledgeAgentAsync(agentId, a));
+
 		public Task<OrchestratorReply> RemoveAgentAsync(ClaimsPrincipal user, string agentId) =>
 			Run(user, ProjectAccess.CanOperate, "Agent entfernt", agentId, a => _client.RemoveAgentAsync(agentId, a));
 
