@@ -1,0 +1,20 @@
+@implements IDisposable
+@inject OrchestratorProjection Projection
+
+@{ var (css, icon, text) = Fmt.Connection(Projection.Connection); }
+<span class="badge-x @css" title="@Tooltip" role="status">
+    <i class="bi @icon" aria-hidden="true"></i> Orchestrator: @text
+    @if (Projection.Connection is OrchestratorConnection.Stale or OrchestratorConnection.Offline && Projection.LastSuccess is { } last) {
+        <span class="badge-sub">Stand @Fmt.Rel(last)</span>
+    }
+</span>
+
+@code {
+    private string Tooltip => Projection.Latest is { } s
+        ? $"XKOrchestrator {s.OrchestratorVersion} · Epoche {s.Epoch} · Sequenz {s.Sequence} · Tunnel {s.TunnelState}"
+        : "Noch keine Daten vom Windows-Dienst";
+
+    protected override void OnInitialized() => Projection.Changed += OnChanged;
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Projection.Changed -= OnChanged;
+}

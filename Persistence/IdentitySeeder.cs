@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Identity;
 namespace XKWorkstation.Persistence {
 	/// <summary>Rollen- und Administrator-Konto-Seeding beim ersten Start der Anwendung.</summary>
 	public static class IdentitySeeder {
-		public static readonly string[] Roles = ["Administrator", "User"];
+		public static readonly string[] Roles = ["Administrator", "Operator", "User"];
 
 		public static async Task SeedAsync(IServiceProvider services, IConfiguration configuration, ILogger logger) {
 			var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();

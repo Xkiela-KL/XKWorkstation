@@ -1,0 +1,39 @@
+@page "/projects"
+@attribute [Authorize]
+@inherits ProjectPageBase
+
+<PageTitle>Projects</PageTitle>
+
+<ProjectHeader />
+<StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+
+@{ var projects = Projection.Latest?.Projects ?? []; }
+@if (projects.Count == 0 && Projection.Connection != OrchestratorConnection.Disabled) {
+    <p class="empty"><i class="bi bi-folder2-open"></i> @(Projection.Latest is null ? "Warte auf den ersten Stand vom Windows-Orchestrator …" : "Im Orchestrator sind keine Projekte registriert.")</p>
+}
+
+<div class="proj-grid">
+    @foreach (var p in projects) {
+        var (ecss, eicon, etext) = Fmt.EditorState(p.Editor);
+        var active = p.Agents.Count(a => a.State is "Working" or "Waiting" or "Silent");
+        var jobs = p.Jobs.Count(j => j.IsActive);
+        <a class="card-x proj-card" href="@($"/projects/{p.Id}/overview")">
+            <div class="card-head">
+                <h2><i class="bi @(p.IsUnreal ? "bi-controller" : "bi-terminal")"></i> @p.Name</h2>
+                <span class="card-sub">@(p.IsUnreal ? "Unreal-Projekt" : "Claude-Projekt")</span>
+            </div>
+            <dl class="kv">
+                <dt>Branch</dt><dd><code>@(p.Branch ?? "–")</code> · <code>@Fmt.Short(p.Head)</code></dd>
+                @if (p.IsUnreal) {
+                    <dt>Editor</dt><dd><span class="badge-x @ecss"><i class="bi @eicon"></i> @etext</span></dd>
+                }
+                <dt>Agents</dt><dd>@active aktiv · @p.Worktrees.Count Worktrees</dd>
+                <dt>Jobs</dt><dd>@(jobs == 0 ? "keine laufenden" : $"{jobs} offen")</dd>
+            </dl>
+            @if (p.Approvals.Count > 0) {
+                <span class="badge-x warn"><i class="bi bi-shield-exclamation"></i> @p.Approvals.Count Freigabe(n) offen</span>
+            }
+            <span class="proj-open">Overview öffnen <i class="bi bi-arrow-right"></i></span>
+        </a>
+    }
+</div>

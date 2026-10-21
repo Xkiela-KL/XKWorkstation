@@ -1,0 +1,118 @@
+@page "/projects/{ProjectId}/agents/{AgentId}"
+@attribute [Authorize]
+@inherits ProjectPageBase
+
+<PageTitle>Agent – @(Agent?.Name ?? AgentId)</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+<ProjectHeader Project="Project" Section="@(Agent?.Name ?? "Agent")" />
+<StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+
+@if (Project is null || Agent is null) {
+    <p class="empty"><i class="bi bi-question-circle"></i> Agent nicht gefunden (beendete Sessions werden nach 24 Std ausgeblendet). <a href="@($"/projects/{ProjectId}/agents")">Zur Agents-Liste</a></p>
+}
+else {
+    var a = Agent;
+    var p = Project;
+    var (css, icon, text) = Fmt.AgentState(a.State);
+    var wt = p.Worktrees.FirstOrDefault(w => w.Id == a.WorktreeId);
+    <div class="dashboard">
+        <section class="card-x span-6" aria-labelledby="h-id">
+            <div class="card-head">
+                <h2 id="h-id"><i class="bi bi-person-badge"></i> Identität</h2>
+                <span class="badge-x @css"><i class="bi @icon"></i> @text</span>
+            </div>
+            <dl class="kv">
+                <dt>Quelle</dt><dd>@Fmt.Provider(a.Provider)@(a.Manual ? " (manuell registriert)" : "")</dd>
+                <dt>Session-ID</dt><dd><code>@a.SessionId</code></dd>
+                <dt>Worktree</dt><dd>@(wt is null ? "–" : $"{(wt.IsMain ? "main" : wt.Id)} · {wt.Branch ?? "detached"} · {Fmt.Short(wt.Head)}")</dd>
+                <dt>Verzeichnis</dt><dd><code>@(a.Cwd ?? "–")</code></dd>
+                <dt>Prozess</dt><dd>@(a.Pid is { } pid ? $"claude.exe PID {pid}" : "unbekannt")</dd>
+                <dt>Berechtigungsmodus</dt><dd>@(a.PermissionMode ?? "–")</dd>
+                <dt>Erstmals gesehen</dt><dd>@Fmt.Abs(a.FirstSeenUtc)</dd>
+                <dt>Letztes Ereignis</dt><dd>@(a.LastEvent ?? "–") · @Fmt.Rel(a.LastEventUtc)</dd>
+                <dt>Aktuelles Werkzeug</dt><dd>@(a.CurrentTool ?? "–")</dd>
+                @if (a.EndedUtc is not null) {
+                    <dt>Beendet</dt><dd>@Fmt.Abs(a.EndedUtc) – @a.EndReason</dd>
+                }
+            </dl>
+            @if (a.State == "Silent") {
+                <p class="hint"><i class="bi bi-info-circle"></i> Seit längerer Zeit kein Ereignis. Die Session kann nachdenken, auf eine Freigabe im Claude-Fenster warten oder hängen – der Prozess läuft laut letzter Prüfung noch.</p>
+            }
+            @if (a.State == "Registered") {
+                <p class="hint"><i class="bi bi-info-circle"></i> Manuell registriert: kein Livezustand, keine Koordination. Fortsetzen nur manuell im ursprünglichen Fenster.</p>
+            }
+            @if ((a.Manual || a.State is "Ended" or "Crashed") && CanOperate) {
+                <button class="btn-x ghost danger" disabled="@(Busy || !Projection.IsConnected)" @onclick="RemoveAsync"><i class="bi bi-trash3"></i> Eintrag entfernen</button>
+            }
+        </section>
+
+        <section class="card-x span-6" aria-labelledby="h-held">
+            <div class="card-head">
+                <h2 id="h-held"><i class="bi bi-lock"></i> Ressourcen &amp; Assets</h2>
+            </div>
+            @{ var leases = p.Leases.Where(l => l.OwnerId.StartsWith(a.Id + "|")).ToList(); var res = p.Reservations.Where(r => r.HolderId == a.Id).ToList(); }
+            @if (leases.Count == 0 && res.Count == 0) {
+                <p class="empty"><i class="bi bi-unlock"></i> Hält derzeit nichts.</p>
+            }
+            <ul class="res-list">
+                @foreach (var l in leases) {
+                    <li><span>@Fmt.Resource(l.Resource) <span class="muted">(@l.Purpose)</span></span><span class="badge-x @(l.State == "Queued" ? "info" : "ok")">@(l.State == "Queued" ? "wartet" : "hält")</span></li>
+                }
+                @foreach (var r in res) {
+                    <li><span><code>@r.Asset</code></span><span class="badge-x @(r.State == "NeedsReconciliation" ? "danger" : "info")">@(r.State == "NeedsReconciliation" ? "Klärung nötig" : "reserviert")</span></li>
+                }
+            </ul>
+        </section>
+
+        <section class="card-x span-12" aria-labelledby="h-hist">
+            <div class="card-head">
+                <h2 id="h-hist"><i class="bi bi-clock-history"></i> Verlauf</h2>
+                <button class="chip chip-btn" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i> Aktualisieren</button>
+            </div>
+            @{ var mine = (_activity ?? []).Where(e => e.AggregateId == a.Id).Reverse().Take(40).ToList(); }
+            @if (mine.Count == 0) {
+                <p class="empty"><i class="bi bi-journal"></i> Keine Ereignisse im aktuellen Fenster.</p>
+            }
+            else {
+                <ul class="activity">
+                    @foreach (var e in mine) {
+                        <li>
+                            <span class="act-icon @(e.P("decision") == "deny" ? "err" : "sys")"><i class="bi bi-activity"></i></span>
+                            <div class="act-body">
+                                <span class="act-title">@(e.Type == "tool.decision" ? $"{e.P("summary")} → {e.P("decision")}" : $"{e.P("eventName") ?? e.Type}: {Fmt.AgentState(e.P("state") ?? "").Text}")</span>
+                                @if (e.P("reason") is { Length: > 0 } reason) { <span class="act-detail">@reason</span> }
+                                else if (e.P("tool") is { Length: > 0 } tool) { <span class="act-detail">@tool</span> }
+                            </div>
+                            <span class="act-time" title="@Fmt.Abs(e.OccurredUtc)">@Fmt.Rel(e.OccurredUtc)</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public string AgentId { get; set; } = "";
+    private ConfirmDialog _confirm = default!;
+    private List<EventDto>? _activity;
+
+    private AgentDto? Agent => Project?.Agents.FirstOrDefault(a => a.Id == AgentId);
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync() {
+        if (ProjectId is not null && Projection.Configured)
+            _activity = await Client.GetActivityAsync(ProjectId, 300, CancellationToken.None) ?? _activity;
+    }
+
+    private async Task RemoveAsync() {
+        var ok = await _confirm.ShowAsync("Eintrag entfernen?", "Nur der Eintrag in der Übersicht wird entfernt; ein laufender Prozess wird nicht beendet.",
+            new ConfirmDialogOptions { YesButtonText = "Entfernen", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Warning });
+        if (ok && await RunAsync(() => Commands.RemoveAgentAsync(User, AgentId), "Eintrag entfernt."))
+            Nav.NavigateTo($"/projects/{ProjectId}/agents");
+    }
+
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+}

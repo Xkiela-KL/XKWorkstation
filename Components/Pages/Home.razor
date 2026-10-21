@@ -447,7 +447,25 @@
         _busy = true;
         StateHasChanged();
         try {
-            var (outcome, message) = await Power.ExecuteAsync(action);
+            var actor = ProjectAccess.Actor((await AuthStateTask).User);
+            var (outcome, message) = await Power.ExecuteAsync(action, actor: action == PowerAction.Wake ? null : actor);
+            if (outcome == ActionOutcome.Blocked) {
+                // Der Orchestrator meldet laufende Arbeit: bewusste, protokollierte Übersteuerung möglich.
+                var name = PowerControlService.DisplayName(action);
+                var force = await _confirm.ShowAsync(
+                    $"{name} trotzdem ausführen?",
+                    $"{message} Bei Fortsetzung können Builds abbrechen und ungespeicherte Änderungen verloren gehen.",
+                    new ConfirmDialogOptions {
+                        YesButtonText = "Trotzdem ausführen",
+                        YesButtonColor = ButtonColor.Danger,
+                        NoButtonText = "Abbrechen"
+                    });
+                if (!force) {
+                    Toast.Notify(new ToastMessage { Type = ToastType.Info, Message = $"{name} nicht ausgeführt." });
+                    return;
+                }
+                (outcome, message) = await Power.ExecuteAsync(action, actor: actor, force: true);
+            }
             Toast.Notify(new ToastMessage { Type = ToastTypeFor(outcome), Message = message });
         }
         finally {
@@ -507,7 +525,7 @@
 
         StateHasChanged();
         try {
-            var (outcome, message) = await ClaudeRc.StartAsync(project);
+            var (outcome, message) = await ClaudeRc.StartAsync(project, actor: ProjectAccess.Actor((await AuthStateTask).User));
             Toast.Notify(new ToastMessage { Type = ToastTypeFor(outcome), Message = message });
         }
         finally {
@@ -553,6 +571,7 @@
     private static ToastType ToastTypeFor(ActionOutcome outcome) => outcome switch {
         ActionOutcome.Success => ToastType.Success,
         ActionOutcome.Unknown => ToastType.Warning,
+        ActionOutcome.Blocked => ToastType.Warning,
         _ => ToastType.Danger
     };
 

@@ -1,0 +1,432 @@
+@page "/projects/{ProjectId}/overview"
+@attribute [Authorize]
+@inherits ProjectPageBase
+
+<PageTitle>@(Project?.Name ?? "Projekt") – Overview</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+<ProjectHeader Project="Project" Section="Overview" />
+<StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+
+@if (Project is null) {
+    <p class="empty"><i class="bi bi-question-circle"></i> @(Projection.Latest is null ? "Noch keine Daten vom Orchestrator." : $"Projekt „{ProjectId}“ ist nicht registriert.")</p>
+}
+else {
+    var p = Project;
+    var connected = Projection.IsConnected;
+    var (ecss, eicon, etext) = Fmt.EditorState(p.Editor);
+    var activeAgents = p.Agents.Count(a => a.State is "Working" or "Waiting" or "Silent");
+
+    @* ── Zustände getrennt: PC, Orchestrator, Editor, MCP, Agents ───────────────── *@
+    <div class="stat-row tiles">
+        <div class="stat">
+            <span class="stat-label"><i class="bi bi-pc-display"></i> PC</span>
+            <span class="stat-value stat-value-sm">@(Workstation.IsOnline switch { true => "Online", false => "Offline", _ => "Unbekannt" })</span>
+            <span class="stat-foot">Erreichbarkeit per Ping – sagt nichts über Editor oder Agenten.</span>
+        </div>
+        <div class="stat">
+            <span class="stat-label"><i class="bi bi-diagram-3"></i> Orchestrator</span>
+            <span class="stat-value stat-value-sm">@Fmt.Connection(Projection.Connection).Text</span>
+            <span class="stat-foot">Tunnel @(Projection.Latest?.TunnelState ?? "–") · Stand @Fmt.Rel(Projection.LastSuccess)</span>
+        </div>
+        @if (p.IsUnreal) {
+            <div class="stat">
+                <span class="stat-label"><i class="bi bi-controller"></i> Editor</span>
+                <span class="stat-value stat-value-sm"><span class="badge-x @ecss"><i class="bi @eicon"></i> @etext</span></span>
+                <span class="stat-foot">
+                    @if (p.Editor?.Pid is { } pid) { <text>PID @pid · seit @Fmt.Rel(p.Editor.StartedUtc)</text> }
+                    @if (p.Editor is { DirtyKnown: true }) { <text> · @p.Editor.DirtyPackages.Count ungespeichert</text> }
+                    else if (p.Editor is { State: "Running" }) { <text> · Dirty-Zustand unbekannt</text> }
+                </span>
+            </div>
+            <div class="stat">
+                <span class="stat-label"><i class="bi bi-plug"></i> MCP</span>
+                <span class="stat-value stat-value-sm">
+                    <span class="badge-x @(p.Editor?.MonolithHealthy == true ? "ok" : "dim")"><i class="bi @(p.Editor?.MonolithHealthy == true ? "bi-check-lg" : "bi-x-lg")"></i> Monolith</span>
+                    <span class="badge-x @(p.Editor?.UnrealMcpListening == true ? "ok" : "dim")"><i class="bi @(p.Editor?.UnrealMcpListening == true ? "bi-check-lg" : "bi-x-lg")"></i> unreal-mcp</span>
+                </span>
+                <span class="stat-foot">@(p.Editor?.HeadlessProcesses > 0 ? $"{p.Editor.HeadlessProcesses} Headless-Lauf/Läufe aktiv" : "Keine Headless-Läufe")</span>
+            </div>
+        }
+        <div class="stat">
+            <span class="stat-label"><i class="bi bi-robot"></i> Agents</span>
+            <span class="stat-value stat-value-sm">@activeAgents aktiv</span>
+            <span class="stat-foot"><a href="@($"/projects/{p.Id}/agents")">Agents ansehen</a></span>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        @* ── Offene Freigaben ─────────────────────────────────────────────────── *@
+        @if (p.Approvals.Count > 0) {
+            <section class="card-x span-12 approval-card" aria-labelledby="h-approvals">
+                <div class="card-head">
+                    <h2 id="h-approvals"><i class="bi bi-shield-exclamation"></i> Freigaben</h2>
+                    <span class="card-sub">Gilt genau für diese Aktion und diesen Zustand; ändert sich der Zustand, wird neu gefragt.</span>
+                </div>
+                @foreach (var a in p.Approvals) {
+                    var current = a;
+                    <div class="approval">
+                        <div class="approval-main">
+                            <b>@a.Summary</b>
+                            <ul>
+                                @foreach (var c in a.Consequences) { <li>@c</li> }
+                            </ul>
+                            <span class="hint-sm"><i class="bi bi-clock"></i> gültig bis @a.ExpiresUtc.ToLocalTime().ToString("HH:mm") Uhr (danach verfällt der Job)</span>
+                        </div>
+                        @if (CanMaintain) {
+                            <div class="approval-actions">
+                                <button class="btn-x primary" disabled="@(Busy || !connected)" @onclick="() => DecideAsync(current, true)"><i class="bi bi-check2"></i> Freigeben</button>
+                                <button class="btn-x ghost danger" disabled="@(Busy || !connected)" @onclick="() => DecideAsync(current, false)"><i class="bi bi-x"></i> Ablehnen</button>
+                            </div>
+                        }
+                        else {
+                            <span class="hint-sm">Freigabe durch einen Administrator erforderlich.</span>
+                        }
+                    </div>
+                }
+            </section>
+        }
+
+        @* ── Aktionen ─────────────────────────────────────────────────────────── *@
+        <section class="card-x span-5" aria-labelledby="h-actions">
+            <div class="card-head">
+                <h2 id="h-actions"><i class="bi bi-play-circle"></i> Aktionen</h2>
+                <span class="card-sub">Ihre Rolle: @ProjectAccess.RoleLabel(User)</span>
+            </div>
+            @if (!CanOperate) {
+                <p class="hint"><i class="bi bi-eye"></i> Nur-Lese-Zugriff. Builds und Neustarts erfordern die Rolle Operator.</p>
+            }
+            @if (p.Capabilities.Build) {
+                <div class="action-block">
+                    <h3>C++-Build</h3>
+                    <p class="hint-sm">Baut einen festen Commit in einem eigenen Build-Workspace. Agenten-Worktrees und der laufende Editor bleiben unberührt; ein Buildslot für den ganzen PC.</p>
+                    <div class="form-row">
+                        <label>Target
+                            <select @bind="_target" disabled="@(!CanOperate)">
+                                @foreach (var t in p.BuildTargets) { <option value="@t">@t</option> }
+                            </select>
+                        </label>
+                        <label>Stand (Commit)
+                            <select @bind="_commitSource" disabled="@(!CanOperate)">
+                                @foreach (var w in p.Worktrees.Where(w => !w.Missing && w.Head is not null).OrderByDescending(w => w.IsMain).ThenBy(w => w.Id)) {
+                                    <option value="@w.Head">@(w.IsMain ? "main (Hauptordner)" : w.Id) · @(w.Branch ?? "detached") · @Fmt.Short(w.Head)</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <button class="btn-x primary" disabled="@(Busy || !connected || !CanOperate || string.IsNullOrEmpty(SelectedCommit) || string.IsNullOrEmpty(SelectedTarget))" @onclick="RequestBuildAsync">
+                        <i class="bi bi-hammer"></i> Build anfordern
+                    </button>
+                    <p class="hint-sm">Gebaut wird der zuletzt <b>committete</b> Stand; uncommittete Änderungen im Worktree fließen nicht ein.</p>
+                </div>
+            }
+            @if (p.Capabilities.EditorRestart) {
+                <div class="action-block">
+                    <h3>Editor @(p.Editor?.State == "NotRunning" ? "starten" : "neu starten")</h3>
+                    <p class="hint-sm">Wartet laufende MCP-Aufrufe ab, speichert nichts selbst und beendet nichts mit Gewalt. Erfordert eine Freigabe.</p>
+                    <button class="btn-x ghost" disabled="@(Busy || !connected || !CanOperate)" @onclick="RequestRestartAsync">
+                        <i class="bi bi-arrow-repeat"></i> Neustart anfordern
+                    </button>
+                </div>
+            }
+        </section>
+
+        @* ── Jobs ─────────────────────────────────────────────────────────────── *@
+        <section class="card-x span-7" aria-labelledby="h-jobs">
+            <div class="card-head">
+                <h2 id="h-jobs"><i class="bi bi-list-task"></i> Jobs</h2>
+                <span class="card-sub">„Angenommen“ heißt nicht „ausgeführt“ – der Zustand kommt vom Windows-Dienst.</span>
+            </div>
+            @if (p.Jobs.Count == 0) {
+                <p class="empty"><i class="bi bi-inbox"></i> Noch keine Jobs.</p>
+            }
+            else {
+                <ul class="job-list">
+                    @foreach (var j in p.Jobs.Take(15)) {
+                        var job = j;
+                        var (jcss, jicon, jtext) = Fmt.JobState(j.State);
+                        <li class="job">
+                            <span class="badge-x @jcss"><i class="bi @jicon"></i> @jtext</span>
+                            <div class="job-body">
+                                <a href="@($"/projects/{p.Id}/jobs/{j.Id}")" class="job-title">@Fmt.JobType(j.Type)@JobSuffix(j)</a>
+                                @if (!string.IsNullOrEmpty(j.StateReason)) { <span class="job-reason">@j.StateReason</span> }
+                                <span class="job-meta">@j.Actor · @Fmt.Rel(j.CreatedUtc) · <code>@j.Id</code></span>
+                            </div>
+                            <div class="job-actions">
+                                @if (j.IsActive && j.State is not ("OutcomeUnknown" or "Reconciling" or "CancelRequested") && CanOperate) {
+                                    <button class="btn-x ghost icon-only" title="Abbrechen" aria-label="Job abbrechen" disabled="@(Busy || !connected)" @onclick="() => CancelAsync(job)"><i class="bi bi-x-lg"></i></button>
+                                }
+                                @if (j.State is "OutcomeUnknown" or "Reconciling" && CanMaintain) {
+                                    <button class="btn-x ghost" disabled="@(Busy || !connected)" @onclick="() => ReconcileAsync(job)"><i class="bi bi-clipboard-check"></i> Klären</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @* ── Belegte Ressourcen ───────────────────────────────────────────────── *@
+        <section class="card-x span-7" aria-labelledby="h-res">
+            <div class="card-head">
+                <h2 id="h-res"><i class="bi bi-lock"></i> Belegte Ressourcen</h2>
+                <span class="card-sub">Leases des Orchestrators und Sperren des bestehenden Sperrprotokolls</span>
+            </div>
+            @{ var leases = p.Leases.Concat(Projection.Latest?.HostLeases ?? []).DistinctBy(l => l.Id).OrderBy(l => l.State == "Queued").ThenBy(l => l.RequestedUtc).ToList(); }
+            @if (leases.Count == 0 && (p.FileLocks?.Locks.Count ?? 0) == 0) {
+                <p class="empty"><i class="bi bi-unlock"></i> @(connected ? "Nichts belegt." : "Unbekannt – keine aktuellen Daten.")</p>
+            }
+            else {
+                <div class="table-scroll">
+                    <table class="user-table compact">
+                        <thead><tr><th>Ressource</th><th>Zustand</th><th>Halter / Zweck</th><th>Seit</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var l in leases) {
+                                var lease = l;
+                                <tr>
+                                    <td>@Fmt.Resource(l.Resource) <span class="muted">(@(l.Mode == "Exclusive" ? "exklusiv" : "geteilt"))</span></td>
+                                    <td><span class="badge-x @LeaseCss(l.State)">@LeaseText(l.State)</span></td>
+                                    <td>@l.Purpose</td>
+                                    <td title="@Fmt.Abs(l.GrantedUtc ?? l.RequestedUtc)">@Fmt.Rel(l.GrantedUtc ?? l.RequestedUtc)</td>
+                                    <td>
+                                        @if (l.State == "Quarantined" && CanMaintain) {
+                                            <button class="btn-x ghost" disabled="@(Busy || !connected)" @onclick="() => ReconcileLeaseAsync(lease)">Freigeben</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var f in p.FileLocks?.Locks ?? []) {
+                                <tr>
+                                    <td>Sperre <code>@f.Name</code> <span class="muted">(lock.ps1)</span></td>
+                                    <td><span class="badge-x warn">Gehalten</span></td>
+                                    <td>@f.Holder@(string.IsNullOrEmpty(f.Purpose) ? "" : $" – {f.Purpose}")</td>
+                                    <td>@f.Since</td>
+                                    <td></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (p.FileLocks?.Queue.Count > 0) {
+                <p class="hint-sm"><i class="bi bi-list-ol"></i> Testwarteschlange: @string.Join(" → ", p.FileLocks.Queue)</p>
+            }
+        </section>
+
+        @* ── Asset-Reservierungen ─────────────────────────────────────────────── *@
+        <section class="card-x span-5" aria-labelledby="h-assets">
+            <div class="card-head">
+                <h2 id="h-assets"><i class="bi bi-box-seam"></i> Asset-Reservierungen</h2>
+                <span class="card-sub">Nicht mergefähige Assets, branchübergreifend</span>
+            </div>
+            @if (p.Reservations.Count == 0) {
+                <p class="empty"><i class="bi bi-box"></i> Keine offenen Reservierungen.</p>
+            }
+            else {
+                <ul class="res-list">
+                    @foreach (var r in p.Reservations.OrderByDescending(r => r.State == "NeedsReconciliation")) {
+                        var res = r;
+                        <li>
+                            <div>
+                                <code>@r.Asset</code>
+                                <span class="job-meta">@r.HolderLabel · @(r.Source == "file" ? "Lockdatei" : "aus Agentenaufruf") · @Fmt.Rel(r.UpdatedUtc)</span>
+                            </div>
+                            @if (r.State == "NeedsReconciliation") {
+                                <span class="badge-x danger"><i class="bi bi-exclamation-triangle"></i> Klärung nötig</span>
+                                @if (CanMaintain) {
+                                    <span class="res-actions">
+                                        <button class="btn-x ghost" disabled="@(Busy || !connected)" @onclick='() => ResolveAsync(res, "accepted")'>Übernommen</button>
+                                        <button class="btn-x ghost danger" disabled="@(Busy || !connected)" @onclick='() => ResolveAsync(res, "discarded")'>Verworfen</button>
+                                    </span>
+                                }
+                            }
+                            else {
+                                <span class="badge-x info">Aktiv</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @* ── Repository & Worktrees ───────────────────────────────────────────── *@
+        <section class="card-x span-7" aria-labelledby="h-repo">
+            <div class="card-head">
+                <h2 id="h-repo"><i class="bi bi-git"></i> Repository</h2>
+                <span class="card-sub">@p.Worktrees.Count Worktrees · gescannt @Fmt.Rel(p.RepoScannedUtc)</span>
+            </div>
+            @if (!string.IsNullOrEmpty(p.RepoError)) {
+                <p class="hint"><i class="bi bi-exclamation-triangle"></i> @p.RepoError</p>
+            }
+            <dl class="kv">
+                <dt>Hauptordner</dt><dd><code>@p.RepoRoot</code></dd>
+                <dt>Branch</dt><dd><code>@(p.Branch ?? "–")</code> @@ <code>@Fmt.Short(p.Head)</code></dd>
+                <dt>Gesperrt</dt><dd>@p.Worktrees.Count(w => w.Locked) Worktree(s), davon @p.Worktrees.Count(w => w.Locked && w.Missing) ohne Ordner – werden nicht automatisch bereinigt.</dd>
+            </dl>
+            <details class="wt-details">
+                <summary>Alle Worktrees anzeigen</summary>
+                <div class="table-scroll">
+                    <table class="user-table compact">
+                        <thead><tr><th>Worktree</th><th>Branch</th><th>Commit</th><th>Zustand</th><th>Agents</th></tr></thead>
+                        <tbody>
+                            @foreach (var w in p.Worktrees.OrderByDescending(w => w.IsMain).ThenBy(w => w.Id)) {
+                                <tr>
+                                    <td title="@w.Path">@(w.IsMain ? "main (Hauptordner)" : w.Id)</td>
+                                    <td><code>@(w.Branch ?? "detached")</code></td>
+                                    <td><code>@Fmt.Short(w.Head)</code></td>
+                                    <td>
+                                        @if (w.Missing) { <span class="badge-x danger">Ordner fehlt</span> }
+                                        @if (w.Locked) { <span class="badge-x warn" title="@w.LockReason">gesperrt</span> }
+                                        @if (!w.Missing && !w.Locked) { <span class="muted">ok</span> }
+                                    </td>
+                                    <td>@p.Agents.Count(a => a.WorktreeId == w.Id && a.State is "Working" or "Waiting" or "Silent")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
+
+        @* ── Letzte Ereignisse ────────────────────────────────────────────────── *@
+        <section class="card-x span-5" aria-labelledby="h-events">
+            <div class="card-head">
+                <h2 id="h-events"><i class="bi bi-activity"></i> Letzte Ereignisse</h2>
+                <button class="chip chip-btn" @onclick="LoadActivityAsync" disabled="@_loadingActivity"><i class="bi bi-arrow-clockwise"></i> Aktualisieren</button>
+            </div>
+            @if (_activity is null) {
+                <p class="empty"><i class="bi bi-hourglass"></i> Lade …</p>
+            }
+            else if (_activity.Count == 0) {
+                <p class="empty"><i class="bi bi-journal"></i> Keine Ereignisse.</p>
+            }
+            else {
+                <ul class="activity">
+                    @foreach (var e in _activity.AsEnumerable().Reverse().Take(14)) {
+                        var (title, detail, css) = Describe(e);
+                        <li>
+                            <span class="act-icon @css"><i class="bi @(css == "err" ? "bi-x-lg" : css == "ok" ? "bi-check-lg" : "bi-activity")"></i></span>
+                            <div class="act-body">
+                                <span class="act-title">@title</span>
+                                @if (!string.IsNullOrEmpty(detail)) { <span class="act-detail">@detail</span> }
+                            </div>
+                            <span class="act-time" title="@Fmt.Abs(e.OccurredUtc)">@Fmt.Rel(e.OccurredUtc)</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private ConfirmDialog _confirm = default!;
+    private string? _target;
+    private string? _commitSource;
+    private string _buildKey = Guid.NewGuid().ToString("N");
+    private string _restartKey = Guid.NewGuid().ToString("N");
+    private List<EventDto>? _activity;
+    private bool _loadingActivity;
+
+    private string? SelectedTarget => _target ?? Project?.BuildTargets.FirstOrDefault();
+    private string? SelectedCommit => _commitSource ?? Project?.Worktrees.FirstOrDefault(w => w.IsMain)?.Head;
+
+    protected override async Task OnParametersSetAsync() => await LoadActivityAsync();
+
+    private async Task LoadActivityAsync() {
+        if (ProjectId is null || !Projection.Configured)
+            return;
+        _loadingActivity = true;
+        _activity = await Client.GetActivityAsync(ProjectId, 60, CancellationToken.None) ?? _activity ?? [];
+        _loadingActivity = false;
+    }
+
+    private static string JobSuffix(JobDto j) => j.Type switch {
+        "Build" => $" · {j.Param("target")} @ {Fmt.Short(j.Param("commit"))}",
+        "ClaudeStart" => $" · {j.Param("worktreeId") ?? "main"}",
+        _ => ""
+    };
+
+    private static string LeaseCss(string s) => s switch { "Granted" => "ok", "Queued" => "info", "Suspect" => "warn", "Quarantined" => "danger", _ => "dim" };
+    private static string LeaseText(string s) => s switch {
+        "Granted" => "Vergeben", "Queued" => "Wartet", "Suspect" => "Verdächtig (Zeitsprung)", "Quarantined" => "Quarantäne", _ => s
+    };
+
+    private static (string Title, string? Detail, string Css) Describe(EventDto e) => e.Type switch {
+        "job.state_changed" or "job.blocked" or "command.outcome_unknown" =>
+            ($"{Fmt.JobType(e.P("jobType") ?? "")}: {Fmt.JobState(e.P("to") ?? "").Text}", e.P("reason"),
+                e.P("to") is "Succeeded" ? "ok" : e.P("to") is "Failed" or "Rejected" or "OutcomeUnknown" or "Blocked" ? "err" : "sys"),
+        "job.queued" => ($"{Fmt.JobType(e.P("type") ?? "")} angefordert", e.P("actor"), "sys"),
+        "approval.required" => ("Freigabe angefordert", e.P("summary"), "sys"),
+        "approval.decided" => (e.P("approved") == "True" || e.P("approved") == "true" ? "Freigegeben" : "Freigabe abgelehnt", e.P("by"), "sys"),
+        "agent.observed" => ($"Agent: {Fmt.AgentState(e.P("state") ?? "").Text}", e.P("tool") ?? e.P("sessionId"), "sys"),
+        "agent.ended" => ($"Agent beendet ({Fmt.AgentState(e.P("state") ?? "Ended").Text})", e.P("reason") ?? e.P("sessionId"), e.P("state") == "Crashed" ? "err" : "sys"),
+        "agent.stale" => ("Agent still", e.P("sessionId"), "sys"),
+        "tool.decision" => ($"Werkzeug {(e.P("decision") == "deny" ? "abgelehnt" : e.P("decision") == "warn" ? "mit Hinweis" : "freigegeben")}: {e.P("summary")}",
+            e.P("reason"), e.P("decision") == "deny" ? "err" : "sys"),
+        "editor.state_changed" => ($"Editor: {e.P("state")}", e.P("detail"), "sys"),
+        "host.connection.changed" => ($"Tunnel: {e.P("tunnel")}", e.P("error"), e.P("tunnel") == "connected" ? "ok" : "err"),
+        "resource.quarantined" => ("Ressource in Quarantäne", e.P("reason"), "err"),
+        "reservation.changed" => ($"Asset {e.P("asset")}: {e.P("state")}", e.P("holder"), "sys"),
+        "host.clock_jump" => ("Zeitsprung erkannt (Standby/Uhr)", $"{e.P("suspectLeases")} Leases zur Erneuerung markiert", "sys"),
+        "host.started" => ("Orchestrator gestartet", $"Epoche {e.P("epoch")}", "sys"),
+        _ => (e.Type, null, "sys")
+    };
+
+    private Task RequestBuildAsync() => RunAsync(async () => {
+        var r = await Commands.RequestBuildAsync(User, ProjectId!, SelectedTarget!, SelectedCommit!, _buildKey);
+        if (r.Ok)
+            _buildKey = Guid.NewGuid().ToString("N");
+        return r;
+    }, "Build angefordert – er läuft, sobald der Buildslot frei ist.");
+
+    private async Task RequestRestartAsync() {
+        var ok = await _confirm.ShowAsync("Editor-Neustart anfordern?",
+            "Der Orchestrator prüft ungespeicherte Pakete und Sperren und fragt anschließend eine Freigabe an. Bis dahin passiert nichts.",
+            new ConfirmDialogOptions { YesButtonText = "Anfordern", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Warning });
+        if (!ok)
+            return;
+        await RunAsync(async () => {
+            var r = await Commands.RequestEditorRestartAsync(User, ProjectId!, "Über Workstation angefordert", _restartKey);
+            if (r.Ok)
+                _restartKey = Guid.NewGuid().ToString("N");
+            return r;
+        }, "Neustart angefordert – Freigabe folgt nach der Prüfung.");
+    }
+
+    private async Task DecideAsync(ApprovalDto a, bool approve) {
+        if (approve) {
+            var ok = await _confirm.ShowAsync($"„{a.Summary}“ freigeben?", string.Join(" ", a.Consequences),
+                new ConfirmDialogOptions { YesButtonText = "Freigeben", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Danger });
+            if (!ok)
+                return;
+        }
+        await RunAsync(() => Commands.DecideAsync(User, a.Id, approve), approve ? "Freigegeben – der Orchestrator prüft den Zustand erneut." : "Abgelehnt.");
+    }
+
+    private async Task CancelAsync(JobDto j) {
+        var ok = await _confirm.ShowAsync("Job abbrechen?", $"{Fmt.JobType(j.Type)} ({j.Id}). Laufende Builds werden kontrolliert beendet.",
+            new ConfirmDialogOptions { YesButtonText = "Abbrechen", NoButtonText = "Zurück", YesButtonColor = ButtonColor.Warning });
+        if (ok)
+            await RunAsync(() => Commands.CancelJobAsync(User, j.Id), "Abbruch angefordert.");
+    }
+
+    private async Task ReconcileAsync(JobDto j) {
+        var ok = await _confirm.ShowAsync("Ergebnis klären",
+            "Das Ergebnis ist unbekannt (z. B. Dienstneustart während der Ausführung). Bitte zuerst am PC prüfen. Als „fehlgeschlagen“ markieren gibt die gesperrten Ressourcen frei.",
+            new ConfirmDialogOptions { YesButtonText = "Als fehlgeschlagen markieren", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Warning });
+        if (ok)
+            await RunAsync(() => Commands.ReconcileJobAsync(User, j.Id, "failed"), "Job geklärt, Ressourcen freigegeben.");
+    }
+
+    private async Task ReconcileLeaseAsync(LeaseDto l) {
+        var ok = await _confirm.ShowAsync("Quarantäne aufheben?",
+            $"{Fmt.Resource(l.Resource)} ist gesperrt, weil der Ausgang einer Ausführung unklar war. Nur aufheben, wenn am PC bestätigt ist, dass kein Prozess mehr läuft.",
+            new ConfirmDialogOptions { YesButtonText = "Aufheben", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Danger });
+        if (ok)
+            await RunAsync(() => Commands.ReconcileLeaseAsync(User, l.GroupId), "Quarantäne aufgehoben.");
+    }
+
+    private Task ResolveAsync(ReservationDto r, string resolution) =>
+        RunAsync(() => Commands.ResolveReservationAsync(User, r.Id, resolution), "Reservierung geklärt.");
+}

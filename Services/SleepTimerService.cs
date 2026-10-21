@@ -10,6 +10,10 @@ namespace XKWorkstation.Services {
 		private readonly ActionLogService _log;
 		private readonly object _lock = new();
 		private Timer? _timer;
+		private int _postponements;
+
+		public const int MaxPostponements = 6;
+		public static readonly TimeSpan PostponeBy = TimeSpan.FromMinutes(10);
 
 		public PowerAction? ActiveAction { get; private set; }
 		public DateTimeOffset? EndsAt { get; private set; }
@@ -39,6 +43,7 @@ namespace XKWorkstation.Services {
 				return;
 			lock (_lock) {
 				_timer?.Dispose();
+				_postponements = 0;
 				ActiveAction = action;
 				TotalDuration = TimeSpan.FromMinutes(minutes);
 				EndsAt = DateTimeOffset.Now + TotalDuration.Value;
@@ -78,8 +83,35 @@ namespace XKWorkstation.Services {
 
 			if (due is { } action) {
 				_log.Add("Timer abgelaufen", $"{PowerControlService.DisplayName(action)} wird ausgeführt", isSystem: true);
-				_ = Task.Run(() => _power.ExecuteAsync(action, "Timer"));
+				_ = Task.Run(() => RunDueAsync(action));
 			}
+			Changed?.Invoke();
+		}
+
+		/// <summary>
+		/// Meldet der Orchestrator laufende Arbeit, wird die Aktion verschoben statt erzwungen –
+		/// höchstens <see cref="MaxPostponements"/>-mal, danach verfällt der Timer mit Protokolleintrag.
+		/// </summary>
+		private async Task RunDueAsync(PowerAction action) {
+			var (outcome, message) = await _power.ExecuteAsync(action, "Timer");
+			if (outcome != ActionOutcome.Blocked) {
+				_postponements = 0;
+				return;
+			}
+			if (++_postponements > MaxPostponements) {
+				_postponements = 0;
+				_log.Add("Timer verworfen", $"{PowerControlService.DisplayName(action)} nach {MaxPostponements} Verschiebungen nicht ausgeführt: {message}", success: false);
+				return;
+			}
+			lock (_lock) {
+				if (ActiveAction is not null)
+					return; // inzwischen neu gestellt
+				ActiveAction = action;
+				TotalDuration = PostponeBy;
+				EndsAt = DateTimeOffset.Now + PostponeBy;
+				_timer = new Timer(OnTick, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+			}
+			_log.Add("Timer verschoben", $"{PowerControlService.DisplayName(action)} um {PostponeBy.TotalMinutes:0} Min. verschoben ({_postponements}/{MaxPostponements})", isSystem: true);
 			Changed?.Invoke();
 		}
 

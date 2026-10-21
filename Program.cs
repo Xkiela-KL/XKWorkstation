@@ -9,6 +9,7 @@ using XKWorkstation.Components;
 using XKWorkstation.Persistence;
 using XKWorkstation.Identity;
 using XKWorkstation.Services;
+using XKWorkstation.Services.Orchestration;
 
 namespace XKWorkstation {
 	public class Program {
@@ -95,6 +96,7 @@ namespace XKWorkstation {
 			builder.Services.AddSingleton<SleepTimerService>();
 			builder.Services.AddSingleton<StatusMonitorService>();
 			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
+			builder.Services.AddOrchestration(builder.Configuration);
 
 			var app = builder.Build();
 
@@ -130,6 +132,8 @@ namespace XKWorkstation {
 				await signInManager.SignOutAsync();
 				return Results.LocalRedirect(returnUrl);
 			});
+
+			app.MapOrchestrationApi();
 
 			await app.RunAsync();
 		}

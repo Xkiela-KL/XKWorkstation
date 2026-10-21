@@ -1,5 +1,7 @@
 using System.Globalization;
 using XKWorkstation.Models;
+using XKWorkstation.Models.Orchestration;
+using XKWorkstation.Services.Orchestration;
 
 namespace XKWorkstation.Services {
 	public sealed class PowerControlService {
@@ -16,18 +18,24 @@ namespace XKWorkstation.Services {
 		private readonly ActionLogService _log;
 		private readonly WakeOnLanService _wol;
 		private readonly RemoteCommandService _remote;
+		private readonly PowerGate? _gate;
+		private readonly OrchestratorOptions _orchestratorOptions;
 
 		public PowerControlService(
 			SettingsService settings,
 			WorkstationState state,
 			ActionLogService log,
 			WakeOnLanService wol,
-			RemoteCommandService remote) {
+			RemoteCommandService remote,
+			PowerGate? gate = null,
+			OrchestratorOptions? orchestratorOptions = null) {
 			_settings = settings;
 			_state = state;
 			_log = log;
 			_wol = wol;
 			_remote = remote;
+			_gate = gate;
+			_orchestratorOptions = orchestratorOptions ?? new OrchestratorOptions();
 		}
 
 		public static string DisplayName(PowerAction action) => action switch {
@@ -55,13 +63,39 @@ namespace XKWorkstation.Services {
 			return ActionOutcome.Failed;
 		}
 
-		public async Task<(ActionOutcome Outcome, string Message)> ExecuteAsync(PowerAction action, string source = "manuell") {
+		/// <summary>
+		/// Führt eine Energieaktion aus. Schlaf-, Ruhezustands-, Neustart- und Herunterfahr-Aktionen laufen vorher
+		/// durch die Orchestrator-Prüfung (laufende Builds, Agenten, ungespeicherte Editor-Pakete). Manuelle Aktionen
+		/// können eine Blockade mit <paramref name="force"/> bewusst übergehen; automatische nie.
+		/// </summary>
+		public async Task<(ActionOutcome Outcome, string Message)> ExecuteAsync(PowerAction action, string source = "manuell",
+			ActorDto? actor = null, bool force = false) {
+			string? reservation = null;
+			var gateActor = actor ?? PowerGate.ScheduleActor;
 			try {
 				if (action == PowerAction.Wake) {
 					await _wol.SendAsync(_settings.Current.MacAddress);
 					_state.SetTransient(TransientState.Waking);
 					_log.Add("Einschalten", $"Wake-on-LAN an {_settings.Current.MacAddress} gesendet ({source})");
 					return (ActionOutcome.Success, "Magic Packet gesendet – die Workstation startet.");
+				}
+
+				if (_gate is not null && PowerGate.IsGated(action) && _state.IsOnline != false) {
+					var automatic = actor is null;
+					var gate = await _gate.CheckAsync(action, gateActor);
+					reservation = gate.ReservationGroup;
+					var proceed = gate.Decision switch {
+						PowerGateDecision.Blocked => force && !automatic,
+						PowerGateDecision.Unreachable => force && !automatic || automatic && _orchestratorOptions.AutomaticPowerWhenUnreachable,
+						_ => true
+					};
+					if (!proceed) {
+						var reason = gate.Describe();
+						_log.Add($"{DisplayName(action)} zurückgehalten", $"{reason} ({source})", success: false);
+						return (ActionOutcome.Blocked, reason);
+					}
+					if (gate.Decision is PowerGateDecision.Blocked or PowerGateDecision.Unreachable)
+						_log.Add($"{DisplayName(action)} trotz Hinweis", $"{gate.Describe()} – bestätigt von {gateActor.UserName}", success: false);
 				}
 
 				var (command, stops) = action switch {
@@ -97,13 +131,20 @@ namespace XKWorkstation.Services {
 
 					default:
 						_log.Add(name, error, success: false);
+						await ReleaseReservationAsync(reservation, gateActor);
 						return (outcome, $"{name} fehlgeschlagen: {error}");
 				}
 			}
 			catch (Exception ex) {
 				_log.Add(DisplayName(action), ex.Message, success: false);
+				await ReleaseReservationAsync(reservation, gateActor);
 				return (ActionOutcome.Failed, ex.Message);
 			}
+		}
+
+		private async Task ReleaseReservationAsync(string? group, ActorDto actor) {
+			if (group is not null && _gate is not null)
+				await _gate.ReleaseAsync(group, actor);
 		}
 
 		/// <summary>Fragt Systeminformationen (Hostname, Boot-Zeit, CPU, RAM) per SSH ab.</summary>

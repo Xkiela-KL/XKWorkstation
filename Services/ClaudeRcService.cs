@@ -1,5 +1,7 @@
 using System.Text;
 using XKWorkstation.Models;
+using XKWorkstation.Models.Orchestration;
+using XKWorkstation.Services.Orchestration;
 using XKWorkstation.Services.Validation;
 
 namespace XKWorkstation.Services {
@@ -17,10 +19,31 @@ namespace XKWorkstation.Services {
 
 		private readonly RemoteCommandService _remote;
 		private readonly ActionLogService _log;
+		private readonly OrchestratorProjection? _projection;
+		private readonly OrchestratorClient? _orchestrator;
 
-		public ClaudeRcService(RemoteCommandService remote, ActionLogService log) {
+		public ClaudeRcService(RemoteCommandService remote, ActionLogService log, OrchestratorProjection? projection = null,
+			OrchestratorClient? orchestrator = null) {
 			_remote = remote;
 			_log = log;
+			_projection = projection;
+			_orchestrator = orchestrator;
+		}
+
+		/// <summary>Ordnet einen Pfad einem vom Orchestrator verwalteten Projekt/Worktree zu.</summary>
+		public static (string ProjectId, string WorktreeId)? MatchManaged(HostSnapshot? snapshot, string path) {
+			if (snapshot is null)
+				return null;
+			static string N(string p) => p.Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();
+			var target = N(path);
+			foreach (var p in snapshot.Projects) {
+				var wt = p.Worktrees.FirstOrDefault(w => !w.Missing && N(w.Path) == target);
+				if (wt is not null)
+					return (p.Id, wt.Id);
+				if (N(p.RepoRoot) == target)
+					return (p.Id, "main");
+			}
+			return null;
 		}
 
 		/// <summary>
@@ -49,11 +72,25 @@ namespace XKWorkstation.Services {
 				"}\"";
 		}
 
-		public async Task<(ActionOutcome Outcome, string Message)> StartAsync(ClaudeProject project, string source = "manuell") {
+		/// <summary>
+		/// Startet claude rc. Ist das Projekt im Orchestrator registriert und dieser verbunden, läuft der Start als
+		/// geprüfter Job (Rechte, Audit, keine Markerdatei). Sonst bleibt der bisherige Weg über den geplanten Task.
+		/// </summary>
+		public async Task<(ActionOutcome Outcome, string Message)> StartAsync(ClaudeProject project, string source = "manuell", ActorDto? actor = null) {
 			var label = string.IsNullOrWhiteSpace(project.Title) ? "Claude RC" : $"Claude RC – {project.Title}";
 
 			if (string.IsNullOrWhiteSpace(project.Path))
 				return (ActionOutcome.Failed, "Kein Projektpfad hinterlegt.");
+
+			if (actor is not null && _orchestrator is not null && _projection is { IsConnected: true }
+				&& MatchManaged(_projection.Latest, project.Path) is { } managed) {
+				var job = await _orchestrator.SubmitJobAsync(managed.ProjectId, "ClaudeStart", new { worktreeId = managed.WorktreeId },
+					Guid.NewGuid().ToString("N"), actor);
+				_log.Add(label, job.Ok ? $"Start über XKOrchestrator angefordert ({managed.ProjectId}/{managed.WorktreeId}, {source})" : job.Message, success: job.Ok);
+				return job.Ok
+					? (ActionOutcome.Success, $"{label}: Start über XKOrchestrator angefordert.")
+					: (ActionOutcome.Failed, $"{label}: {job.Message}");
+			}
 
 			if (!InputValidators.IsValidWindowsProjectPath(project.Path)) {
 				_log.Add(label, "Ungültiger Projektpfad – Start abgelehnt.", success: false);

@@ -1,0 +1,35 @@
+@* Breadcrumb, Projektname, Bereichs-Tabs (Overview | Agents) und Verbindungsstatus. *@
+@inject OrchestratorProjection Projection
+
+<div class="proj-head">
+    <nav class="crumbs" aria-label="Brotkrumen">
+        <a href="/projects">Projects</a>
+        @if (Project is not null) {
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            <a href="@($"/projects/{Project.Id}/overview")">@Project.Name</a>
+        }
+        @if (!string.IsNullOrEmpty(Section)) {
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            <span aria-current="page">@Section</span>
+        }
+    </nav>
+    <div class="proj-title-row">
+        <h1>@(Project?.Name ?? "Projects")</h1>
+        <ConnectionBadge />
+    </div>
+    @if (Project is not null) {
+        <nav class="tabs-x" aria-label="Projektbereiche">
+            <NavLink href="@($"/projects/{Project.Id}/overview")"><i class="bi bi-speedometer2"></i> Overview</NavLink>
+            <NavLink href="@($"/projects/{Project.Id}/agents")"><i class="bi bi-robot"></i> Agents
+                @if (Project.Agents.Count(a => a.State is "Working" or "Waiting" or "Silent") is > 0 and var n) {
+                    <span class="count">@n</span>
+                }
+            </NavLink>
+        </nav>
+    }
+</div>
+
+@code {
+    [Parameter] public ProjectSnapshot? Project { get; set; }
+    [Parameter] public string? Section { get; set; }
+}

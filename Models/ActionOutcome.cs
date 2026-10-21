@@ -8,6 +8,9 @@ namespace XKWorkstation.Models {
 		/// Nicht feststellbar, ob der Befehl wirkte (z. B. Verbindung abgebrochen oder Zeitüberschreitung).
 		/// Darf nie als Erfolg gewertet werden.
 		/// </summary>
-		Unknown
+		Unknown,
+
+		/// <summary>Nicht ausgeführt, weil die Sicherheitsprüfung (Orchestrator) laufende Arbeit meldet.</summary>
+		Blocked
 	}
 }

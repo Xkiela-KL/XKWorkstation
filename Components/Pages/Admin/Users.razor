@@ -79,8 +79,9 @@
                 <label class="field">
                     <span>Rolle</span>
                     <select @bind="_newRole">
-                        <option value="User">User</option>
-                        <option value="Administrator">Administrator</option>
+                        @foreach (var role in Admin.AvailableRoles) {
+                            <option value="@role">@role</option>
+                        }
                     </select>
                 </label>
             </div>

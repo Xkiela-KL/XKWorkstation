@@ -1,0 +1,42 @@
+@* Erstklassige Anzeige für "nicht eingerichtet", "veraltet" und "nicht erreichbar" – nie als "frei" darstellen. *@
+@inject OrchestratorProjection Projection
+
+@switch (Connection) {
+    case OrchestratorConnection.Disabled:
+        <div class="notice-x dim" role="note">
+            <i class="bi bi-plug" aria-hidden="true"></i>
+            <div>
+                <b>XKOrchestrator ist nicht eingerichtet.</b>
+                <span>Auf dem Pi fehlt das Maschinen-Token (<code>data/orchestrator.token</code>). Die übrigen Workstation-Funktionen sind davon nicht betroffen.</span>
+            </div>
+        </div>
+        break;
+    case OrchestratorConnection.Stale:
+        <div class="notice-x warn" role="alert">
+            <i class="bi bi-clock-history" aria-hidden="true"></i>
+            <div>
+                <b>Daten veraltet</b> (letzter Stand @Fmt.Rel(Projection.LastSuccess)).
+                <span>Angezeigte Belegungen können sich inzwischen geändert haben. Neue Befehle werden erst nach Wiederverbindung angenommen.</span>
+            </div>
+        </div>
+        break;
+    case OrchestratorConnection.Offline:
+        <div class="notice-x danger" role="alert">
+            <i class="bi bi-wifi-off" aria-hidden="true"></i>
+            <div>
+                <b>Windows-Orchestrator nicht erreichbar.</b>
+                <span>
+                    @(WorkstationOffline ? "Die Workstation ist ausgeschaltet oder schläft." : "Die Workstation ist online, aber der Dienst bzw. der Tunnel antwortet nicht.")
+                    Zustände sind <b>unbekannt</b>, nicht frei. Automatische Energieaktionen werden zurückgehalten.
+                </span>
+            </div>
+        </div>
+        break;
+}
+
+@code {
+    [Parameter] public bool WorkstationOffline { get; set; }
+
+    /// <summary>Als Parameter übergeben, damit die Komponente bei Zustandswechseln neu gerendert wird.</summary>
+    [Parameter] public OrchestratorConnection Connection { get; set; }
+}

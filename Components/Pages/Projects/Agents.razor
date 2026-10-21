@@ -1,0 +1,167 @@
+@page "/projects/{ProjectId}/agents"
+@attribute [Authorize]
+@inherits ProjectPageBase
+
+<PageTitle>@(Project?.Name ?? "Projekt") – Agents</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+<ProjectHeader Project="Project" Section="Agents" />
+<StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+
+@if (Project is null) {
+    <p class="empty"><i class="bi bi-question-circle"></i> @(Projection.Latest is null ? "Noch keine Daten vom Orchestrator." : $"Projekt „{ProjectId}“ ist nicht registriert.")</p>
+}
+else {
+    var p = Project;
+    var connected = Projection.IsConnected;
+    var live = p.Agents.Where(a => a.State is "Working" or "Waiting" or "Silent" or "Registered").OrderBy(a => a.State == "Registered").ThenByDescending(a => a.LastEventUtc).ToList();
+    var ended = p.Agents.Where(a => a.State is "Ended" or "Crashed").OrderByDescending(a => a.EndedUtc).ToList();
+
+    <section class="card-x capability-note" aria-labelledby="h-cap">
+        <div class="card-head">
+            <h2 id="h-cap"><i class="bi bi-info-circle"></i> Was hier sichtbar ist</h2>
+        </div>
+        <ul class="cap-levels">
+            <li><span class="badge-x dim"><i class="bi bi-bookmark"></i> Registriert</span> Manuell eingetragen, z. B. ein bestehender Desktop-Thread. Kein Livezustand.</li>
+            <li><span class="badge-x info"><i class="bi bi-eye"></i> Beobachtet</span> Claude-Code-Sessions melden sich über Hooks (Start, Werkzeuge, Ende). Zwischen zwei Ereignissen gibt es keine Meldung; „still“ heißt nicht „tot“.</li>
+            <li><span class="badge-x ok"><i class="bi bi-diagram-3"></i> Koordiniert</span> Editor- und Build-Aufrufe beobachteter Sessions laufen über Leases des Orchestrators. Direkte Zugriffe außerhalb der Hooks werden nicht erfasst.</li>
+            <li><span class="badge-x dim"><i class="bi bi-play"></i> Steuerbar</span> Nur „Claude starten“ in einem registrierten Worktree.</li>
+            <li><span class="badge-x dim"><i class="bi bi-slash-circle"></i> Autonom fortsetzbar</span> Nicht unterstützt: ruhende Threads werden nicht automatisch fortgesetzt.</li>
+        </ul>
+    </section>
+
+    <section class="card-x" aria-labelledby="h-agents">
+        <div class="card-head">
+            <h2 id="h-agents"><i class="bi bi-robot"></i> Aktive und registrierte Agents</h2>
+            <span class="card-sub">@live.Count Einträge</span>
+        </div>
+        @if (live.Count == 0) {
+            <p class="empty"><i class="bi bi-robot"></i> @(connected ? "Keine beobachteten Sessions. Sessions erscheinen, sobald sie in einem Projektordner ein Hook-Ereignis senden." : "Unbekannt – keine aktuellen Daten.")</p>
+        }
+        else {
+            <div class="table-scroll">
+                <table class="user-table">
+                    <thead><tr><th>Agent</th><th>Quelle</th><th>Worktree</th><th>Status</th><th>Aktuell</th><th>Ressourcen</th><th>Zuletzt</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in live) {
+                            var (css, icon, text) = Fmt.AgentState(a.State);
+                            var held = p.Leases.Where(l => l.OwnerId.StartsWith(a.Id + "|") && l.State is "Granted" or "Suspect").Select(l => Fmt.Resource(l.Resource)).Distinct().ToList();
+                            var waiting = p.Leases.Any(l => l.OwnerId.StartsWith(a.Id + "|") && l.State == "Queued");
+                            var wt = p.Worktrees.FirstOrDefault(w => w.Id == a.WorktreeId);
+                            <tr>
+                                <td><a href="@($"/projects/{p.Id}/agents/{Uri.EscapeDataString(a.Id)}")">@a.Name</a></td>
+                                <td>@Fmt.Provider(a.Provider)@(a.Manual ? " · manuell" : "")</td>
+                                <td>@(wt is null ? (a.WorktreeId ?? "–") : $"{(wt.IsMain ? "main" : wt.Id)} ({wt.Branch ?? "detached"})")</td>
+                                <td><span class="badge-x @css"><i class="bi @icon"></i> @text</span></td>
+                                <td>@(a.CurrentTool ?? (a.State == "Registered" ? "unbeobachtet" : "–"))</td>
+                                <td>
+                                    @if (held.Count > 0) { @string.Join(", ", held) }
+                                    @if (waiting) { <span class="badge-x info">wartet auf Ressource</span> }
+                                    @if (held.Count == 0 && !waiting) { <span class="muted">–</span> }
+                                </td>
+                                <td title="@Fmt.Abs(a.LastEventUtc ?? a.FirstSeenUtc)">@Fmt.Rel(a.LastEventUtc ?? a.FirstSeenUtc)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <div class="dashboard">
+        @if (p.Capabilities.ClaudeStart && CanMaintain) {
+            <section class="card-x span-6" aria-labelledby="h-start">
+                <div class="card-head">
+                    <h2 id="h-start"><i class="bi bi-terminal"></i> Claude starten</h2>
+                    <span class="card-sub">Öffnet auf der Workstation ein Fenster mit <code>claude rc</code></span>
+                </div>
+                <div class="form-row">
+                    <label>Worktree
+                        <select @bind="_startWorktree">
+                            @foreach (var w in p.Worktrees.Where(w => !w.Missing).OrderByDescending(w => w.IsMain).ThenBy(w => w.Id)) {
+                                <option value="@w.Id">@(w.IsMain ? "main (Hauptordner)" : w.Id) · @(w.Branch ?? "detached")</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <button class="btn-x primary" disabled="@(Busy || !connected || Workstation.IsOnline != true)" @onclick="StartClaudeAsync"><i class="bi bi-play-fill"></i> Starten</button>
+                <p class="hint-sm">Nur registrierte Worktrees; der Pfad wird nie als Text übertragen.</p>
+            </section>
+        }
+
+        @if (CanOperate) {
+            <section class="card-x span-6" aria-labelledby="h-reg">
+                <div class="card-head">
+                    <h2 id="h-reg"><i class="bi bi-bookmark-plus"></i> Session manuell registrieren</h2>
+                    <span class="card-sub">Für Threads ohne Hooks (Desktop, Codex)</span>
+                </div>
+                <div class="form-row">
+                    <label>Name <input @bind="_regName" maxlength="80" placeholder="z. B. Koordinator F1" /></label>
+                    <label>Quelle
+                        <select @bind="_regProvider">
+                            <option value="claude-desktop">Claude Desktop</option>
+                            <option value="codex">Codex</option>
+                            <option value="other">Sonstiger Agent</option>
+                        </select>
+                    </label>
+                    <label>Worktree
+                        <select @bind="_regWorktree">
+                            <option value="">– keiner –</option>
+                            @foreach (var w in p.Worktrees.Where(w => !w.Missing).OrderByDescending(w => w.IsMain).ThenBy(w => w.Id)) {
+                                <option value="@w.Id">@(w.IsMain ? "main" : w.Id)</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <button class="btn-x ghost" disabled="@(Busy || !connected || string.IsNullOrWhiteSpace(_regName))" @onclick="RegisterAsync"><i class="bi bi-plus-lg"></i> Registrieren</button>
+            </section>
+        }
+    </div>
+
+    @if (ended.Count > 0) {
+        <details class="card-x ended-details">
+            <summary><i class="bi bi-archive"></i> Beendete Sessions (@ended.Count, letzte 24 Std)</summary>
+            <ul class="job-list">
+                @foreach (var a in ended) {
+                    var (css, icon, text) = Fmt.AgentState(a.State);
+                    <li class="job">
+                        <span class="badge-x @css"><i class="bi @icon"></i> @text</span>
+                        <div class="job-body">
+                            <a class="job-title" href="@($"/projects/{p.Id}/agents/{Uri.EscapeDataString(a.Id)}")">@a.Name</a>
+                            <span class="job-reason">@a.EndReason</span>
+                            <span class="job-meta">@Fmt.Provider(a.Provider) · beendet @Fmt.Rel(a.EndedUtc)</span>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+}
+
+@code {
+    private ConfirmDialog _confirm = default!;
+    private string _startWorktree = "main";
+    private string _startKey = Guid.NewGuid().ToString("N");
+    private string? _regName;
+    private string _regProvider = "claude-desktop";
+    private string _regWorktree = "";
+
+    private async Task StartClaudeAsync() {
+        var ok = await _confirm.ShowAsync("Claude starten?", $"Auf der Workstation öffnet sich ein Fenster mit claude rc im Worktree „{_startWorktree}“.",
+            new ConfirmDialogOptions { YesButtonText = "Starten", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Primary });
+        if (!ok)
+            return;
+        await RunAsync(async () => {
+            var r = await Commands.StartClaudeAsync(User, ProjectId!, _startWorktree, _startKey);
+            if (r.Ok)
+                _startKey = Guid.NewGuid().ToString("N");
+            return r;
+        }, "Start angefordert. Die Session erscheint hier, sobald sie Hook-Ereignisse sendet.");
+    }
+
+    private async Task RegisterAsync() {
+        var name = _regName!.Trim();
+        if (await RunAsync(() => Commands.RegisterAgentAsync(User, ProjectId!, name, string.IsNullOrEmpty(_regWorktree) ? null : _regWorktree, _regProvider), "Session registriert."))
+            _regName = null;
+    }
+}

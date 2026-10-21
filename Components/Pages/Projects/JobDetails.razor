@@ -1,0 +1,55 @@
+@page "/projects/{ProjectId}/jobs/{JobId}"
+@attribute [Authorize]
+@inherits ProjectPageBase
+
+<PageTitle>Job @JobId</PageTitle>
+
+<ProjectHeader Project="Project" Section="@($"Job {JobId}")" />
+
+@if (_detail is null) {
+    <p class="empty"><i class="bi bi-hourglass"></i> @(_loaded ? "Job nicht gefunden oder Orchestrator nicht erreichbar." : "Lade …")</p>
+}
+else {
+    var j = _detail.Job;
+    var (css, icon, text) = Fmt.JobState(j.State);
+    <div class="dashboard">
+        <section class="card-x span-5">
+            <div class="card-head">
+                <h2><i class="bi bi-list-task"></i> @Fmt.JobType(j.Type)</h2>
+                <span class="badge-x @css"><i class="bi @icon"></i> @text</span>
+            </div>
+            <dl class="kv">
+                <dt>Job-ID</dt><dd><code>@j.Id</code></dd>
+                <dt>Angefordert</dt><dd>@j.Actor · @Fmt.Abs(j.CreatedUtc)</dd>
+                <dt>Letzte Änderung</dt><dd>@Fmt.Abs(j.UpdatedUtc)</dd>
+                <dt>Grund</dt><dd>@(j.StateReason ?? "–")</dd>
+                <dt>Parameter</dt><dd><code>@j.Params.ToString()</code></dd>
+                @if (j.Result is { } r) {
+                    <dt>Ergebnis</dt><dd><code class="wrap">@r.ToString()</code></dd>
+                }
+            </dl>
+            <button class="chip chip-btn" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i> Aktualisieren</button>
+        </section>
+        <section class="card-x span-7">
+            <div class="card-head"><h2><i class="bi bi-journal-text"></i> Ablauf</h2></div>
+            <pre class="log-x">@string.Join("\n", _detail.Log)</pre>
+            @if (_detail.BuildLog.Count > 0) {
+                <h3 class="log-h">Build-Ausgabe (letzte @_detail.BuildLog.Count Zeilen)</h3>
+                <pre class="log-x">@string.Join("\n", _detail.BuildLog)</pre>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public string JobId { get; set; } = "";
+    private JobDetailDto? _detail;
+    private bool _loaded;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync() {
+        _detail = await Client.GetJobAsync(JobId, CancellationToken.None);
+        _loaded = true;
+    }
+}

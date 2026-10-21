@@ -1,0 +1,135 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using XKWorkstation.Models.Orchestration;
+
+namespace XKWorkstation.Services.Orchestration {
+	public sealed class OrchestratorOptions {
+		/// <summary>Aus, solange kein Token hinterlegt ist; dann verhält sich die App wie vorher.</summary>
+		public bool Enabled { get; set; } = true;
+
+		/// <summary>Lokaler Endpunkt des Reverse-Tunnels vom Windows-Dienst (nur Loopback).</summary>
+		public string BaseUrl { get; set; } = "http://127.0.0.1:5090";
+
+		/// <summary>Datei mit dem Maschinen-Token (Rechte 600). Alternativ Orchestrator__Token als Umgebungsvariable.</summary>
+		public string TokenFile { get; set; } = "data/orchestrator.token";
+
+		public string? Token { get; set; }
+
+		/// <summary>Automatische Energieaktionen (Timer, Tagesplan) ausführen, wenn der Dienst nicht erreichbar ist.</summary>
+		public bool AutomaticPowerWhenUnreachable { get; set; }
+
+		public int PollSeconds { get; set; } = 3;
+	}
+
+	/// <summary>HTTP-Client für die Maschinen-API des Windows-Orchestrators. Wirft nie; Fehler werden zu Ergebnissen.</summary>
+	public sealed class OrchestratorClient {
+		public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
+			DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+		};
+
+		private readonly HttpClient _http;
+		private readonly ILogger<OrchestratorClient> _log;
+
+		public bool Configured { get; }
+
+		public OrchestratorClient(HttpClient http, OrchestratorOptions options, IHostEnvironment env, ILogger<OrchestratorClient> log) {
+			_http = http;
+			_log = log;
+			var token = options.Token;
+			if (string.IsNullOrWhiteSpace(token)) {
+				var path = Path.IsPathRooted(options.TokenFile) ? options.TokenFile : Path.Combine(env.ContentRootPath, options.TokenFile);
+				if (File.Exists(path))
+					token = File.ReadAllText(path).Trim();
+			}
+			Configured = options.Enabled && !string.IsNullOrWhiteSpace(token);
+			_http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+			_http.Timeout = TimeSpan.FromSeconds(15);
+			if (Configured)
+				_http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+		}
+
+		public Task<HostSnapshot?> GetSnapshotAsync(CancellationToken ct) => GetAsync<HostSnapshot>("api/v1/snapshot", ct);
+
+		public Task<List<EventDto>?> GetActivityAsync(string projectId, int limit, CancellationToken ct) =>
+			GetAsync<List<EventDto>>($"api/v1/projects/{Uri.EscapeDataString(projectId)}/activity?limit={limit}", ct);
+
+		public Task<JobDetailDto?> GetJobAsync(string jobId, CancellationToken ct) =>
+			GetAsync<JobDetailDto>($"api/v1/jobs/{Uri.EscapeDataString(jobId)}", ct);
+
+		public Task<OrchestratorReply> SubmitJobAsync(string projectId, string type, object parameters, string idempotencyKey, ActorDto actor) =>
+			PostAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/jobs", new { type, @params = parameters, idempotencyKey, actor });
+
+		public Task<OrchestratorReply> CancelJobAsync(string jobId, ActorDto actor) =>
+			PostAsync($"api/v1/jobs/{Uri.EscapeDataString(jobId)}/cancel", new { actor });
+
+		public Task<OrchestratorReply> ReconcileJobAsync(string jobId, string outcome, ActorDto actor) =>
+			PostAsync($"api/v1/jobs/{Uri.EscapeDataString(jobId)}/reconcile", new { outcome, actor });
+
+		public Task<OrchestratorReply> DecideApprovalAsync(string approvalId, bool approve, ActorDto actor) =>
+			PostAsync($"api/v1/approvals/{Uri.EscapeDataString(approvalId)}/decision", new { approve, actor });
+
+		public Task<OrchestratorReply> RegisterAgentAsync(string projectId, string name, string? worktreeId, string provider, ActorDto actor) =>
+			PostAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/agents", new { name, worktreeId, provider, actor });
+
+		public Task<OrchestratorReply> RemoveAgentAsync(string agentId, ActorDto actor) =>
+			PostAsync($"api/v1/agents/{Uri.EscapeDataString(agentId)}/remove", new { actor });
+
+		public Task<OrchestratorReply> ResolveReservationAsync(string id, string resolution, ActorDto actor) =>
+			PostAsync($"api/v1/reservations/{Uri.EscapeDataString(id)}/resolve", new { resolution, actor });
+
+		public Task<OrchestratorReply> ReconcileLeaseAsync(string groupId, ActorDto actor) =>
+			PostAsync($"api/v1/leases/{Uri.EscapeDataString(groupId)}/reconcile", new { actor });
+
+		public async Task<MaintenanceCheckDto?> CheckMaintenanceAsync(string action, bool reserve, ActorDto actor, CancellationToken ct) {
+			if (!Configured)
+				return null;
+			try {
+				using var res = await _http.PostAsJsonAsync("api/v1/host/maintenance-check", new { action, reserve, actor }, JsonOptions, ct);
+				return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<MaintenanceCheckDto>(JsonOptions, ct) : null;
+			} catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) {
+				_log.LogInformation("Wartungsprüfung nicht möglich: {Error}", ex.Message);
+				return null;
+			}
+		}
+
+		public Task<OrchestratorReply> ReleaseMaintenanceAsync(string groupId, ActorDto actor) =>
+			PostAsync("api/v1/host/maintenance-release", new { groupId, actor });
+
+		private async Task<T?> GetAsync<T>(string path, CancellationToken ct) where T : class {
+			if (!Configured)
+				return null;
+			try {
+				return await _http.GetFromJsonAsync<T>(path, JsonOptions, ct);
+			} catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) {
+				_log.LogDebug("Orchestrator-Abfrage {Path} fehlgeschlagen: {Error}", path, ex.Message);
+				return null;
+			}
+		}
+
+		private async Task<OrchestratorReply> PostAsync(string path, object body) {
+			if (!Configured)
+				return new OrchestratorReply(false, 0, "Orchestrator ist nicht eingerichtet.");
+			try {
+				using var res = await _http.PostAsJsonAsync(path, body, JsonOptions);
+				var text = await res.Content.ReadAsStringAsync();
+				string? message = null, jobId = null;
+				try {
+					using var doc = JsonDocument.Parse(text);
+					if (doc.RootElement.ValueKind == JsonValueKind.Object) {
+						if (doc.RootElement.TryGetProperty("error", out var e))
+							message = e.GetString();
+						if (doc.RootElement.TryGetProperty("jobId", out var j))
+							jobId = j.GetString();
+					}
+				} catch (JsonException) {
+					// keine JSON-Antwort
+				}
+				return new OrchestratorReply(res.IsSuccessStatusCode, (int)res.StatusCode, message ?? (res.IsSuccessStatusCode ? "Angenommen" : $"HTTP {(int)res.StatusCode}"), jobId);
+			} catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
+				return new OrchestratorReply(false, 503, "Orchestrator nicht erreichbar – Befehl wurde nicht übermittelt.");
+			}
+		}
+	}
+}

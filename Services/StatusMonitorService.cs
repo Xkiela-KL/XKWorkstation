@@ -10,6 +10,12 @@ namespace XKWorkstation.Services {
 	public sealed class StatusMonitorService : BackgroundService {
 		private static readonly TimeSpan TransientTimeout = TimeSpan.FromMinutes(3);
 		private static readonly TimeSpan DailyTriggerWindow = TimeSpan.FromMinutes(10);
+		private static readonly TimeSpan DailyRetryWindow = TimeSpan.FromHours(3);
+		private static readonly TimeSpan DailyRetryInterval = TimeSpan.FromMinutes(10);
+
+		private volatile bool _dailyRunning;
+		private DateOnly? _dailyDeferredDate;
+		private DateTimeOffset? _dailyRetryAfter;
 
 		private readonly SettingsService _settings;
 		private readonly WorkstationState _state;
@@ -210,16 +216,35 @@ namespace XKWorkstation.Services {
 				return;
 
 			var scheduled = now.LocalDateTime.Date + s.DailySleepTime.ToTimeSpan();
-			if (now.LocalDateTime < scheduled || now.LocalDateTime > scheduled + DailyTriggerWindow)
+			// Erstauslösung im Fenster; wurde wegen laufender Arbeit verschoben, weitere Versuche bis zum Ende der Nachfrist.
+			var windowEnd = scheduled + (_dailyDeferredDate == today ? DailyRetryWindow : DailyTriggerWindow);
+			if (now.LocalDateTime < scheduled || now.LocalDateTime > windowEnd)
+				return;
+			if (_dailyRunning || (_dailyRetryAfter is { } retry && now < retry))
 				return;
 
-			lock (_lock) {
-				_persist.LastAutoSleepDate = today;
-			}
-			SavePersistState();
-
-			_log.Add("Energiesparplan", $"Täglicher Zeitplan ({s.DailySleepTime:HH\\:mm} Uhr) ausgelöst: {PowerControlService.DisplayName(s.DailySleepAction)}", isSystem: true);
-			_ = Task.Run(() => _power.ExecuteAsync(s.DailySleepAction, "Energiesparplan"));
+			_dailyRunning = true;
+			var first = _dailyDeferredDate != today;
+			if (first)
+				_log.Add("Energiesparplan", $"Täglicher Zeitplan ({s.DailySleepTime:HH\\:mm} Uhr) ausgelöst: {PowerControlService.DisplayName(s.DailySleepAction)}", isSystem: true);
+			_ = Task.Run(async () => {
+				try {
+					var (outcome, _) = await _power.ExecuteAsync(s.DailySleepAction, "Energiesparplan");
+					if (outcome == ActionOutcome.Blocked) {
+						// Laufende Arbeit: später erneut prüfen, nicht erzwingen.
+						_dailyDeferredDate = today;
+						_dailyRetryAfter = DateTimeOffset.Now + DailyRetryInterval;
+						return;
+					}
+					lock (_lock) {
+						_persist.LastAutoSleepDate = today;
+					}
+					SavePersistState();
+				}
+				finally {
+					_dailyRunning = false;
+				}
+			});
 		}
 
 		/// <summary>Online-Stunden pro Tag für die letzten <paramref name="days"/> Tage (älteste zuerst).</summary>
