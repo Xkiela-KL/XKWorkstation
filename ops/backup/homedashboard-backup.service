@@ -1,0 +1,9 @@
+[Unit]
+Description=XKWorkstation Datensicherung (DB, Zustände, DataProtection-Keys)
+
+[Service]
+Type=oneshot
+User=xkiela
+ExecStart=/home/xkiela/bin/homedashboard-backup.sh
+Nice=10
+IOSchedulingClass=idle
