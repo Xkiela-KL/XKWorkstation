@@ -1174,3 +1174,13 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
     .cap-levels .badge-x { min-width: 0; }
     .tabs-x a { padding: 0.55rem 0.7rem; }
 }
+/* ── Schmale Bildschirme: Topbar ohne seitliches Überlaufen der Seite ── */
+@media (max-width: 640px) {
+    .topbar { gap: 0.6rem; padding: 0.7rem 0.9rem; }
+    .brand-text { display: none; }
+    .topnav { overflow-x: auto; min-width: 0; margin-left: 0; scrollbar-width: none; }
+    .topnav::-webkit-scrollbar { display: none; }
+    .topnav a { padding: 0.5rem 0.7rem; flex-shrink: 0; }
+    .status-pill > span:last-child { display: none; }
+    .status-pill { padding: 0.5rem; }
+}
