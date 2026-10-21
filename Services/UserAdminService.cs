@@ -94,7 +94,13 @@ namespace XKWorkstation.Services {
 			if (!removeResult.Succeeded)
 				return removeResult;
 
-			return await _users.AddToRolesAsync(user, newRoles);
+			var addResult = await _users.AddToRolesAsync(user, newRoles);
+			if (!addResult.Succeeded)
+				return addResult;
+
+			// Neuer Security-Stamp: bestehende Sitzungen des Benutzers werden beim nächsten Revalidieren
+			// abgemeldet, damit entzogene Rollen nicht im alten Cookie weiterleben.
+			return await _users.UpdateSecurityStampAsync(user);
 		}
 
 		private async Task<bool> IsLastActiveAdministratorAsync(ApplicationUser user) {

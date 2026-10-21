@@ -64,7 +64,7 @@ namespace XKWorkstation.Services {
 					// Nur die letzten 30 Tage aufbewahren.
 					var cutoff = DateTimeOffset.Now.AddDays(-30);
 					_persist.Sessions.RemoveAll(s => (s.End ?? s.LastSeen) < cutoff);
-					File.WriteAllText(_file, JsonSerializer.Serialize(_persist, SettingsService.JsonOptions));
+					AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(_persist, SettingsService.JsonOptions));
 				}
 				catch (Exception ex) {
 					_logger.LogWarning(ex, "Monitor-Daten konnten nicht gespeichert werden.");

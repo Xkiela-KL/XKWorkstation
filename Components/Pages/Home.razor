@@ -69,21 +69,29 @@
 
             <div class="actions">
                 @if (State.IsOnline == true) {
-                    <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
-                        <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
-                    </button>
-                    <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
-                        <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
-                    </button>
-                    <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
-                        <i class="bi bi-lock-fill"></i><span>Sperren</span>
-                    </button>
-                    <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
-                        <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
-                    </button>
-                    <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
-                        <i class="bi bi-power"></i><span>Herunterfahren</span>
-                    </button>
+                    @* Power-Aktionen sind Administrator-only (serverseitig zusätzlich in RunActionAsync geprüft). *@
+                    <AuthorizeView Roles="Administrator">
+                        <Authorized>
+                            <button class="action-btn a-sleep" @onclick="() => RunActionAsync(PowerAction.Sleep)" disabled="@_busy">
+                                <i class="bi bi-moon-stars-fill"></i><span>Ruhemodus</span>
+                            </button>
+                            <button class="action-btn a-hibernate" @onclick="() => RunActionAsync(PowerAction.Hibernate)" disabled="@_busy">
+                                <i class="bi bi-moon-fill"></i><span>Ruhezustand</span>
+                            </button>
+                            <button class="action-btn a-lock" @onclick="() => RunActionAsync(PowerAction.Lock)" disabled="@_busy">
+                                <i class="bi bi-lock-fill"></i><span>Sperren</span>
+                            </button>
+                            <button class="action-btn a-restart" @onclick="() => RunActionAsync(PowerAction.Restart)" disabled="@_busy">
+                                <i class="bi bi-arrow-clockwise"></i><span>Neustart</span>
+                            </button>
+                            <button class="action-btn a-shutdown" @onclick="() => RunActionAsync(PowerAction.Shutdown)" disabled="@_busy">
+                                <i class="bi bi-power"></i><span>Herunterfahren</span>
+                            </button>
+                        </Authorized>
+                        <NotAuthorized>
+                            <p class="hint"><i class="bi bi-shield-lock"></i> Energie-Aktionen sind Administratoren vorbehalten.</p>
+                        </NotAuthorized>
+                    </AuthorizeView>
                 }
                 else {
                     <button class="action-btn a-wake big" @onclick="() => RunActionAsync(PowerAction.Wake)"
@@ -178,7 +186,7 @@
                     </div>
                 </div>
                 <p class="countdown-note">@PowerControlService.DisplayName(SleepTimer.ActiveAction!.Value) um <b>@SleepTimer.EndsAt?.ToString("HH:mm") Uhr</b></p>
-                <button class="btn-x ghost danger" @onclick="() => SleepTimer.Cancel()">
+                <button class="btn-x ghost danger" @onclick="CancelTimerAsync">
                     <i class="bi bi-x-lg"></i> Timer abbrechen
                 </button>
             </div>
@@ -242,7 +250,11 @@
         <div class="card-head">
             <h2><i class="bi bi-activity"></i> Aktivität</h2>
             @if (Log.Snapshot().Count > 0) {
-                <button class="chip chip-btn" @onclick="ClearLog" title="Protokoll leeren"><i class="bi bi-trash3"></i> Leeren</button>
+                <AuthorizeView Roles="Administrator">
+                    <Authorized>
+                        <button class="chip chip-btn" @onclick="ClearLogAsync" title="Protokoll leeren"><i class="bi bi-trash3"></i> Leeren</button>
+                    </Authorized>
+                </AuthorizeView>
             }
         </div>
         @{ var entries = Log.Snapshot().Take(12).ToList(); }
@@ -406,15 +418,23 @@
         if (_busy)
             return;
 
-        // Alle authentifizierten Rollen dürfen die Workstation-Power-Buttons nutzen (im Gegensatz zu
-        // Energiesparen-Zeitplan, Quick-Links und Raspberry-Shutdown, die weiterhin Administrator-only sind).
-        if (action is PowerAction.Shutdown or PowerAction.Restart) {
+        // Wake-on-LAN dürfen alle angemeldeten Rollen auslösen; alle anderen Power-Aktionen
+        // (Ruhemodus, Ruhezustand, Sperren, Neustart, Herunterfahren) sind Administrator-only.
+        if (action != PowerAction.Wake && !await RequireAdminAsync())
+            return;
+
+        var confirmText = action switch {
+            PowerAction.Shutdown => "Die Workstation wird sofort heruntergefahren. Nicht gespeicherte Daten gehen verloren.",
+            PowerAction.Restart => "Die Workstation wird sofort neu gestartet. Nicht gespeicherte Daten gehen verloren.",
+            PowerAction.Sleep => "Die Workstation wird in den Ruhemodus versetzt. Laufende Prozesse und Verbindungen werden unterbrochen.",
+            PowerAction.Hibernate => "Die Workstation wird in den Ruhezustand versetzt. Laufende Prozesse und Verbindungen werden unterbrochen.",
+            _ => null
+        };
+        if (confirmText is not null) {
             var name = PowerControlService.DisplayName(action);
             var confirmed = await _confirm.ShowAsync(
                 $"{name}?",
-                action == PowerAction.Shutdown
-                    ? "Die Workstation wird sofort heruntergefahren. Nicht gespeicherte Daten gehen verloren."
-                    : "Die Workstation wird sofort neu gestartet. Nicht gespeicherte Daten gehen verloren.",
+                confirmText,
                 new ConfirmDialogOptions {
                     YesButtonText = name,
                     YesButtonColor = action == PowerAction.Shutdown ? ButtonColor.Danger : ButtonColor.Warning,
@@ -427,11 +447,8 @@
         _busy = true;
         StateHasChanged();
         try {
-            var (success, message) = await Power.ExecuteAsync(action);
-            Toast.Notify(new ToastMessage {
-                Type = success ? ToastType.Success : ToastType.Danger,
-                Message = message
-            });
+            var (outcome, message) = await Power.ExecuteAsync(action);
+            Toast.Notify(new ToastMessage { Type = ToastTypeFor(outcome), Message = message });
         }
         finally {
             _busy = false;
@@ -483,13 +500,15 @@
     }
 
     private async Task OnClaudeRcClicked(ClaudeProject project) {
+        if (!await RequireAdminAsync())
+            return;
         if (!_claudeRcBusyPaths.Add(project.Path))
             return;
 
         StateHasChanged();
         try {
-            var (success, message) = await ClaudeRc.StartAsync(project);
-            Toast.Notify(new ToastMessage { Type = success ? ToastType.Success : ToastType.Danger, Message = message });
+            var (outcome, message) = await ClaudeRc.StartAsync(project);
+            Toast.Notify(new ToastMessage { Type = ToastTypeFor(outcome), Message = message });
         }
         finally {
             _claudeRcBusyPaths.Remove(project.Path);
@@ -506,7 +525,36 @@
         SleepTimer.Start(_timerAction, minutes);
     }
 
-    private void ClearLog() => Log.Clear();
+    private async Task CancelTimerAsync() {
+        if (!await RequireAdminAsync())
+            return;
+        SleepTimer.Cancel();
+    }
+
+    private async Task ClearLogAsync() {
+        if (!await RequireAdminAsync())
+            return;
+
+        var confirmed = await _confirm.ShowAsync(
+            "Protokoll leeren?",
+            "Alle Einträge im Aktivitätsprotokoll werden unwiderruflich gelöscht. Das Leeren selbst wird protokolliert.",
+            new ConfirmDialogOptions {
+                YesButtonText = "Leeren",
+                YesButtonColor = ButtonColor.Danger,
+                NoButtonText = "Abbrechen"
+            });
+        if (!confirmed)
+            return;
+
+        var authState = await AuthStateTask;
+        Log.Clear(authState.User.Identity?.Name ?? "unbekannt");
+    }
+
+    private static ToastType ToastTypeFor(ActionOutcome outcome) => outcome switch {
+        ActionOutcome.Success => ToastType.Success,
+        ActionOutcome.Unknown => ToastType.Warning,
+        _ => ToastType.Danger
+    };
 
     // ── Täglicher Zeitplan ───────────────────────────────────────────
 

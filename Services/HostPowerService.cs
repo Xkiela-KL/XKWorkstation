@@ -7,6 +7,8 @@ namespace XKWorkstation.Services {
 	/// der Befehl läuft direkt im Prozess dieser App über "sudo".
 	/// </summary>
 	public sealed class HostPowerService {
+		private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+
 		private readonly ActionLogService _log;
 		private readonly ILogger<HostPowerService> _logger;
 
@@ -39,8 +41,24 @@ namespace XKWorkstation.Services {
 					return (false, msg);
 				}
 
-				var stderr = await process.StandardError.ReadToEndAsync();
-				await process.WaitForExitAsync();
+				// stdout und stderr parallel leeren, sonst kann ein voller Puffer den Prozess blockieren.
+				var stdOutTask = process.StandardOutput.ReadToEndAsync();
+				var stdErrTask = process.StandardError.ReadToEndAsync();
+
+				using var cts = new CancellationTokenSource(CommandTimeout);
+				try {
+					await process.WaitForExitAsync(cts.Token);
+				}
+				catch (OperationCanceledException) {
+					try { process.Kill(entireProcessTree: true); } catch { /* ignorieren */ }
+					var msg = $"{label}: Ergebnis unbekannt (Zeitüberschreitung nach {CommandTimeout.TotalSeconds:0} s).";
+					_logger.LogWarning("{Message}", msg);
+					_log.Add(label, msg, success: false);
+					return (false, msg);
+				}
+
+				await stdOutTask;
+				var stderr = (await stdErrTask).Trim();
 
 				if (process.ExitCode != 0) {
 					var msg = $"{label} fehlgeschlagen (Exit {process.ExitCode}): {stderr}";

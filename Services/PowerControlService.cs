@@ -40,13 +40,28 @@ namespace XKWorkstation.Services {
 			_ => action.ToString()
 		};
 
-		public async Task<(bool Success, string Message)> ExecuteAsync(PowerAction action, string source = "manuell") {
+		/// <summary>
+		/// Bewertet das Ergebnis eines Power-Befehls. Nur Exit-Code 0 ist ein Erfolg. Bricht bei einer
+		/// Stop-Aktion die Verbindung ab ("closed") oder läuft der Befehl in eine Zeitüberschreitung,
+		/// ist der Ausgang unbekannt – der PC kann schon herunterfahren oder der Befehl kam nie an.
+		/// </summary>
+		public static ActionOutcome ClassifyResult(CommandResult result, bool stops) {
+			if (result.Success)
+				return ActionOutcome.Success;
+			if (result.TimedOut)
+				return ActionOutcome.Unknown;
+			if (stops && result.StdErr.Contains("closed", StringComparison.OrdinalIgnoreCase))
+				return ActionOutcome.Unknown;
+			return ActionOutcome.Failed;
+		}
+
+		public async Task<(ActionOutcome Outcome, string Message)> ExecuteAsync(PowerAction action, string source = "manuell") {
 			try {
 				if (action == PowerAction.Wake) {
 					await _wol.SendAsync(_settings.Current.MacAddress);
 					_state.SetTransient(TransientState.Waking);
 					_log.Add("Einschalten", $"Wake-on-LAN an {_settings.Current.MacAddress} gesendet ({source})");
-					return (true, "Magic Packet gesendet – die Workstation startet.");
+					return (ActionOutcome.Success, "Magic Packet gesendet – die Workstation startet.");
 				}
 
 				var (command, stops) = action switch {
@@ -60,27 +75,34 @@ namespace XKWorkstation.Services {
 
 				var result = await _remote.RunAsync(command, 15);
 
-				// Bei Stop-Aktionen bricht die SSH-Verbindung oft ab, bevor der Exit-Code
-				// sauber übertragen wird – das gilt trotzdem als Erfolg.
-				var ok = result.ExitCode == 0
-					|| (stops && result.StdErr.Contains("closed", StringComparison.OrdinalIgnoreCase))
-					|| (stops && result.ExitCode == -2);
-
+				var outcome = ClassifyResult(result, stops);
 				var name = DisplayName(action);
-				if (ok) {
-					if (stops)
-						_state.SetTransient(TransientState.Stopping);
-					_log.Add(name, $"Befehl ausgeführt ({source})");
-					return (true, $"{name} wurde ausgelöst.");
-				}
-
 				var error = string.IsNullOrWhiteSpace(result.StdErr) ? $"Exit-Code {result.ExitCode}" : result.StdErr;
-				_log.Add(name, error, success: false);
-				return (false, $"{name} fehlgeschlagen: {error}");
+
+				switch (outcome) {
+					case ActionOutcome.Success:
+						if (stops)
+							_state.SetTransient(TransientState.Stopping);
+						_log.Add(name, $"Befehl ausgeführt ({source})");
+						return (outcome, $"{name} wurde ausgelöst.");
+
+					case ActionOutcome.Unknown:
+						// Die SSH-Verbindung bricht beim Herunterfahren oft ab, bevor der Exit-Code ankommt.
+						// Der Statusmonitor zeigt deshalb vorläufig "fährt herunter", das Protokoll aber
+						// keinen Erfolg – ob der PC wirklich aus ist, entscheidet der nächste Ping.
+						if (stops)
+							_state.SetTransient(TransientState.Stopping);
+						_log.Add($"{name} – Ergebnis unbekannt", $"{error} ({source})", success: false);
+						return (outcome, $"{name}: Ergebnis unbekannt ({error}).");
+
+					default:
+						_log.Add(name, error, success: false);
+						return (outcome, $"{name} fehlgeschlagen: {error}");
+				}
 			}
 			catch (Exception ex) {
 				_log.Add(DisplayName(action), ex.Message, success: false);
-				return (false, ex.Message);
+				return (ActionOutcome.Failed, ex.Message);
 			}
 		}
 

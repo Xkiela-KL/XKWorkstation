@@ -45,7 +45,7 @@ namespace XKWorkstation.Services {
 			lock (_lock) {
 				Current = settings;
 				try {
-					File.WriteAllText(_file, JsonSerializer.Serialize(settings, JsonOptions));
+					AtomicFile.WriteAllText(_file, JsonSerializer.Serialize(settings, JsonOptions));
 				}
 				catch (Exception ex) {
 					_logger.LogError(ex, "Einstellungen konnten nicht gespeichert werden.");

@@ -1,3 +1,5 @@
+using XKWorkstation.Services.Validation;
+
 namespace XKWorkstation.Identity {
 	/// <summary>
 	/// Führt einen echten HTTP-Redirect aus einer statisch gerenderten Identity-Komponente (z. B. Login) aus.
@@ -8,7 +10,8 @@ namespace XKWorkstation.Identity {
 			var context = httpContextAccessor.HttpContext
 				?? throw new InvalidOperationException($"{nameof(IdentityRedirectManager)} kann nur während des statischen Renderns verwendet werden.");
 
-			context.Response.Redirect(string.IsNullOrEmpty(uri) ? "/" : uri);
+			// Nur lokale Ziele zulassen (kein offener Redirect über ?ReturnUrl=https://…), sonst zur Startseite.
+			context.Response.Redirect(InputValidators.LocalUrlOrRoot(uri));
 		}
 	}
 }

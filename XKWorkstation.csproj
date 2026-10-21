@@ -9,6 +9,14 @@
     <UserSecretsId>f21cd501-9d45-4585-9511-915ef28ed5b5</UserSecretsId>
   </PropertyGroup>
 
+  <!-- Das Testprojekt liegt unter tests/ und darf nicht in die App kompiliert oder veröffentlicht werden. -->
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <Content Remove="tests/**" />
+    <None Remove="tests/**" />
+    <EmbeddedResource Remove="tests/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Blazor.Bootstrap" Version="3.5.0" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.10" />

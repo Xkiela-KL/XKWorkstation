@@ -1,3 +1,6 @@
 <Solution>
   <Project Path="XKWorkstation.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/XKWorkstation.Tests/XKWorkstation.Tests.csproj" />
+  </Folder>
 </Solution>

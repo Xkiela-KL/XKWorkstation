@@ -3,6 +3,7 @@
 @inject SettingsService SettingsService
 @inject RemoteCommandService Remote
 @inject ToastService Toast
+@using XKWorkstation.Services.Validation
 
 <PageTitle>Einstellungen – @SettingsService.Current.Name</PageTitle>
 
@@ -17,7 +18,7 @@
             <button class="btn-x ghost" @onclick="TestConnectionAsync" disabled="@_testing">
                 <i class="bi bi-plug @(_testing ? "spin" : null)"></i> Verbindung testen
             </button>
-            <button class="btn-x primary" @onclick="Save">
+            <button class="btn-x primary" @onclick="() => Save()">
                 <i class="bi bi-check-lg"></i> Speichern
             </button>
         </div>
@@ -134,34 +135,62 @@
 
     private void AddClaudeProject() => _edit.ClaudeProjects.Add(new ClaudeProject());
 
-    private void Save() {
+    private bool Save() {
         if (string.IsNullOrWhiteSpace(_edit.Host)) {
-            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte eine IP-Adresse oder einen Hostnamen angeben." });
-            return;
+            Warn("Bitte eine IP-Adresse oder einen Hostnamen angeben.");
+            return false;
         }
         if (string.IsNullOrWhiteSpace(_edit.MacAddress)) {
-            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = "Bitte eine MAC-Adresse für Wake-on-LAN angeben." });
-            return;
+            Warn("Bitte eine MAC-Adresse für Wake-on-LAN angeben.");
+            return false;
         }
 
         _edit.Name = string.IsNullOrWhiteSpace(_edit.Name) ? "XK Workstation" : _edit.Name.Trim();
         _edit.Host = _edit.Host.Trim();
         _edit.MacAddress = _edit.MacAddress.Trim();
-        _edit.SshUser = _edit.SshUser.Trim();
+        _edit.SshUser = (_edit.SshUser ?? "").Trim();
         _edit.QuickLinks.RemoveAll(l => string.IsNullOrWhiteSpace(l.Title) && string.IsNullOrWhiteSpace(l.Url));
         _edit.ClaudeProjects.RemoveAll(p => string.IsNullOrWhiteSpace(p.Title) && string.IsNullOrWhiteSpace(p.Path));
+        foreach (var project in _edit.ClaudeProjects) {
+            project.Title = (project.Title ?? "").Trim();
+            project.Path = (project.Path ?? "").Trim();
+        }
+
+        // Host, SSH-Benutzer und Projektpfade landen in Befehlszeilen (ssh bzw. PowerShell/cmd auf der
+        // Workstation) – deshalb nur Werte aus der Allowlist speichern.
+        if (InputValidators.ValidateSshConnection(_edit.Host, _edit.SshUser, _edit.SshPort) is { } connectionError) {
+            Warn(connectionError);
+            return false;
+        }
+        var invalidProject = _edit.ClaudeProjects.FirstOrDefault(p => !InputValidators.IsValidWindowsProjectPath(p.Path));
+        if (invalidProject is not null) {
+            var name = string.IsNullOrWhiteSpace(invalidProject.Title) ? invalidProject.Path : invalidProject.Title;
+            Warn($"Ungültiger Projektpfad bei \"{name}\". Erlaubt ist ein absoluter Windows-Pfad (z. B. C:\\Repository\\Projekt) " +
+                 "ohne Sonderzeichen wie \" & | < > ^ % ! ` oder typografische Anführungszeichen.");
+            return false;
+        }
 
         SettingsService.Save(_edit);
         _edit = SettingsService.Clone();
         Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = "Einstellungen gespeichert." });
+        return true;
     }
+
+    private void Warn(string message) =>
+        Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = message });
 
     private async Task TestConnectionAsync() {
         if (_testing)
             return;
 
-        // Erst speichern, damit der Test die aktuellen Eingaben nutzt.
-        Save();
+        // Erst speichern, damit der Test die aktuellen Eingaben nutzt. Getestet wird nur mit gültigen,
+        // gespeicherten Werten – bei ungültigen Eingaben bricht Save() ab und es läuft kein ssh.
+        if (!Save())
+            return;
+        if (InputValidators.ValidateSshConnection(SettingsService.Current.Host, SettingsService.Current.SshUser, SettingsService.Current.SshPort) is { } savedError) {
+            Warn(savedError);
+            return;
+        }
 
         _testing = true;
         StateHasChanged();
