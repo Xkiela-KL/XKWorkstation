@@ -18,6 +18,9 @@ else {
     var activeAgents = p.Agents.Count(a => a.State is "Working" or "Waiting" or "Silent");
 
     @* ── Zustände getrennt: PC, Orchestrator, Editor, MCP, Agents ───────────────── *@
+    @* ── Lagebild: wo stehen die Agents gerade? ────────────────────────────── *@
+    <AgentMap Model="@AgentPlacement.Compute(p, Projection.Latest?.HostLeases ?? [], DateTimeOffset.UtcNow)" ProjectId="@p.Id" Editor="@p.Editor" />
+
     <div class="stat-row tiles">
         <div class="stat">
             <span class="stat-label"><i class="bi bi-pc-display"></i> PC</span>
@@ -166,6 +169,11 @@ else {
             }
         </section>
 
+    </div>
+
+    <details class="details-block">
+        <summary><i class="bi bi-sliders"></i> Technische Details (Belegungen, Assets, Repository, Ereignisse)</summary>
+    <div class="dashboard">
         @* ── Belegte Ressourcen ───────────────────────────────────────────────── *@
         <section class="card-x span-7" aria-labelledby="h-res">
             <div class="card-head">
@@ -317,6 +325,7 @@ else {
             }
         </section>
     </div>
+    </details>
 }
 
 @code {

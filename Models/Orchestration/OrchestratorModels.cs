@@ -104,6 +104,9 @@ namespace XKWorkstation.Models.Orchestration {
 		public DateTimeOffset? EndedUtc { get; set; }
 		public string? EndReason { get; set; }
 		public string? PermissionMode { get; set; }
+		public string? Activity { get; set; }
+		public string? ActivityDetail { get; set; }
+		public DateTimeOffset? ActivityUtc { get; set; }
 	}
 
 	public sealed class JobDto {

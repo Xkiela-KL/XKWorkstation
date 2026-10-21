@@ -17,6 +17,11 @@ else {
     var live = p.Agents.Where(a => a.State is "Working" or "Waiting" or "Silent" or "Registered").OrderBy(a => a.State == "Registered").ThenByDescending(a => a.LastEventUtc).ToList();
     var ended = p.Agents.Where(a => a.State is "Ended" or "Crashed").OrderByDescending(a => a.EndedUtc).ToList();
 
+    _map = AgentPlacement.Compute(p, Projection.Latest?.HostLeases ?? [], DateTimeOffset.UtcNow);
+    <AgentMap Model="@_map" ProjectId="@p.Id" Editor="@p.Editor" />
+
+    <details class="details-block">
+        <summary><i class="bi bi-info-circle"></i> Was hier sichtbar ist (Beobachtung, Koordination, Grenzen)</summary>
     <section class="card-x capability-note" aria-labelledby="h-cap">
         <div class="card-head">
             <h2 id="h-cap"><i class="bi bi-info-circle"></i> Was hier sichtbar ist</h2>
@@ -30,6 +35,8 @@ else {
         </ul>
     </section>
 
+    </details>
+
     <section class="card-x" aria-labelledby="h-agents">
         <div class="card-head">
             <h2 id="h-agents"><i class="bi bi-robot"></i> Aktive und registrierte Agents</h2>
@@ -41,7 +48,7 @@ else {
         else {
             <div class="table-scroll">
                 <table class="user-table">
-                    <thead><tr><th>Agent</th><th>Quelle</th><th>Worktree</th><th>Status</th><th>Aktuell</th><th>Ressourcen</th><th>Zuletzt</th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Quelle</th><th>Worktree</th><th>Status</th><th>Bereich</th><th>Ressourcen</th><th>Zuletzt</th></tr></thead>
                     <tbody>
                         @foreach (var a in live) {
                             var (css, icon, text) = Fmt.AgentState(a.State);
@@ -53,7 +60,7 @@ else {
                                 <td>@Fmt.Provider(a.Provider)@(a.Manual ? " · manuell" : "")</td>
                                 <td>@(wt is null ? (a.WorktreeId ?? "–") : $"{(wt.IsMain ? "main" : wt.Id)} ({wt.Branch ?? "detached"})")</td>
                                 <td><span class="badge-x @css"><i class="bi @icon"></i> @text</span></td>
-                                <td>@(a.CurrentTool ?? (a.State == "Registered" ? "unbeobachtet" : "–"))</td>
+                                <td>@ZoneText(a)</td>
                                 <td>
                                     @if (held.Count > 0) { @string.Join(", ", held) }
                                     @if (waiting) { <span class="badge-x info">wartet auf Ressource</span> }
@@ -140,6 +147,15 @@ else {
 
 @code {
     private ConfirmDialog _confirm = default!;
+    private AgentMapModel? _map;
+
+    private string ZoneText(AgentDto a) {
+        var placed = _map?.Agents.FirstOrDefault(x => x.Agent.Id == a.Id);
+        if (placed is null)
+            return a.State == "Registered" ? "unbeobachtet" : "–";
+        var title = AgentPlacement.Describe(placed.Zone).Title;
+        return placed.Detail is { Length: > 0 } d ? $"{title}: {d}" : title;
+    }
     private string _startWorktree = "main";
     private string _startKey = Guid.NewGuid().ToString("N");
     private string? _regName;

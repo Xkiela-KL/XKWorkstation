@@ -31,7 +31,7 @@ else {
                 <dt>Berechtigungsmodus</dt><dd>@(a.PermissionMode ?? "–")</dd>
                 <dt>Erstmals gesehen</dt><dd>@Fmt.Abs(a.FirstSeenUtc)</dd>
                 <dt>Letztes Ereignis</dt><dd>@(a.LastEvent ?? "–") · @Fmt.Rel(a.LastEventUtc)</dd>
-                <dt>Aktuelles Werkzeug</dt><dd>@(a.CurrentTool ?? "–")</dd>
+                <dt>Arbeitsbereich</dt><dd>@(a.Activity switch { "Editor" => "Editor (MCP)", "Cpp" => "C++", "Build" => "Build", _ => "–" })@(string.IsNullOrEmpty(a.ActivityDetail) ? "" : $" · {a.ActivityDetail}") @(a.ActivityUtc is null ? "" : $"({Fmt.Rel(a.ActivityUtc)})")</dd>
                 @if (a.EndedUtc is not null) {
                     <dt>Beendet</dt><dd>@Fmt.Abs(a.EndedUtc) – @a.EndReason</dd>
                 }
