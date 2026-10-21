@@ -43,13 +43,29 @@ namespace XKWorkstation.Services.Orchestration {
 		public ProjectSnapshot? Project(string id) =>
 			Latest?.Projects.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
+		private string? _fingerprint;
+
+		public static string Fingerprint(HostSnapshot snapshot) {
+			var stamp = snapshot.GeneratedAtUtc;
+			snapshot.GeneratedAtUtc = default;
+			try {
+				return System.Text.Json.JsonSerializer.Serialize(snapshot, OrchestratorClient.JsonOptions);
+			} finally {
+				snapshot.GeneratedAtUtc = stamp;
+			}
+		}
+
 		/// <summary>Sofortige Aktualisierung nach einem Befehl.</summary>
 		public async Task RefreshAsync(CancellationToken ct = default) {
 			LastAttempt = DateTimeOffset.UtcNow;
 			var snapshot = await _client.GetSnapshotAsync(ct);
 			var before = Connection;
 			if (snapshot is not null) {
-				var changed = Latest is null || snapshot.Sequence != Latest.Sequence || snapshot.Epoch != Latest.Epoch;
+				// Nicht nur die Ereignisnummer vergleichen: offene Berechtigungen, Desktop-Status und Git-Stand
+				// ändern den Snapshot, ohne ein Ereignis zu schreiben.
+				var fingerprint = Fingerprint(snapshot);
+				var changed = Latest is null || fingerprint != _fingerprint;
+				_fingerprint = fingerprint;
 				Latest = snapshot;
 				LastSuccess = DateTimeOffset.UtcNow;
 				if (changed || before != OrchestratorConnection.Connected)

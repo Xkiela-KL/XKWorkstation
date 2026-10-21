@@ -179,6 +179,16 @@ namespace XKWorkstation.Tests {
 		}
 
 		[Fact]
+		public void FingerprintIgnoresTimestampButSeesPendingPermissions() {
+			var a = new HostSnapshot { Sequence = 5, GeneratedAtUtc = DateTimeOffset.UtcNow };
+			var b = new HostSnapshot { Sequence = 5, GeneratedAtUtc = DateTimeOffset.UtcNow.AddSeconds(3) };
+			Assert.Equal(OrchestratorProjection.Fingerprint(a), OrchestratorProjection.Fingerprint(b));
+			b.PendingPermissions.Add(new PermissionAskDto { Id = "perm_1" });
+			Assert.NotEqual(OrchestratorProjection.Fingerprint(a), OrchestratorProjection.Fingerprint(b));
+			Assert.NotEqual(default, b.GeneratedAtUtc);
+		}
+
+		[Fact]
 		public async Task ClientWithoutTokenIsDisabledAndNeverCallsOut() {
 			var env = new TestEnv(_dir);
 			var fake = new FakeOrchestrator();
