@@ -13,6 +13,8 @@ namespace XKWorkstation.Services.Orchestration {
 			services.AddSingleton<OrchestratorProjection>();
 			services.AddHostedService(sp => sp.GetRequiredService<OrchestratorProjection>());
 			services.AddSingleton<PowerGate>();
+			services.AddSingleton<IdleWatchService>();
+			services.AddHostedService(sp => sp.GetRequiredService<IdleWatchService>());
 			services.AddScoped<ProjectCommandService>();
 			return services;
 		}

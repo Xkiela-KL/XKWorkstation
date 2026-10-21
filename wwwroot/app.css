@@ -1342,3 +1342,19 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 .my-queue li { grid-template-columns: 11rem 12rem 1fr auto auto; }
 .my-queue .q-ack { font-size: 0.75rem; }
 @media (max-width: 900px) { .my-queue li { grid-template-columns: 1fr auto; } }
+
+/* ── Leerlauf-Automatik ─────────────────────────────────────────── */
+.idle-watch.armed { border-color: rgba(129, 140, 248, 0.5); box-shadow: 0 0 0 1px rgba(129,140,248,0.2); }
+.idle-watch.idle-top { margin-bottom: 1.25rem; }
+.idle-form { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; margin-top: 0.4rem; }
+.idle-grace { display: flex; align-items: center; gap: 0.4rem; color: var(--text-dim); font-size: 0.88rem; }
+.idle-grace select { background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text); border-radius: 10px; padding: 0.4rem 0.55rem; }
+.idle-grace select option { background: #111627; }
+.idle-status { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.7rem 0.85rem; border-radius: var(--radius-sm); background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); margin-bottom: 0.5rem; }
+.idle-status > i { font-size: 1.3rem; }
+.idle-status div { display: flex; flex-direction: column; gap: 0.2rem; }
+.idle-status span { color: var(--text-dim); font-size: 0.88rem; }
+.idle-status.st-counting { border-color: rgba(52, 211, 153, 0.5); } .idle-status.st-counting > i { color: var(--ok); }
+.idle-status.st-busy > i { color: var(--accent-2); }
+.idle-status.st-blocked { border-color: rgba(251, 191, 36, 0.5); } .idle-status.st-blocked > i { color: var(--warn); }
+.idle-busy { margin: 0.3rem 0 0; padding-left: 1rem; font-size: 0.82rem; color: var(--text-dim); }

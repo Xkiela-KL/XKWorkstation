@@ -6,6 +6,7 @@
 
 <ProjectHeader />
 <StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+<IdleWatchCard Class="idle-top" />
 
 @{ var projects = Projection.Latest?.Projects ?? []; }
 @if (projects.Count == 0 && Projection.Connection != OrchestratorConnection.Disabled) {

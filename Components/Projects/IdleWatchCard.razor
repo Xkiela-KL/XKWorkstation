@@ -1,0 +1,117 @@
+@* Leerlauf-Automatik: PC schlafen legen/herunterfahren, sobald alle Agents (aller Projekte) nur noch warten. *@
+@implements IDisposable
+@inject IdleWatchService Idle
+@inject OrchestratorProjection Projection
+@inject ToastService Toast
+
+<section class="card-x idle-watch @(Idle.Current.Armed ? "armed" : "") @Class" aria-labelledby="h-idle">
+    <div class="card-head">
+        <h2 id="h-idle"><i class="bi bi-moon-stars"></i> Wenn alle Agents fertig sind</h2>
+        <span class="card-sub">global für alle Projekte</span>
+    </div>
+
+    @if (!Idle.Current.Armed) {
+        <p class="hint-sm">Fährt die Workstation herunter oder legt sie schlafen, sobald kein Agent mehr arbeitet und alle nur noch auf dich warten – egal ob Frage, Test oder fertig.</p>
+        <AuthorizeView Roles="Administrator">
+            <Authorized>
+                <div class="idle-form">
+                    <div class="seg" role="group" aria-label="Aktion">
+                        @foreach (var a in Actions) {
+                            var act = a;
+                            <button class="seg-btn @(_action == act ? "active" : "")" @onclick="() => _action = act">@PowerControlService.DisplayName(act)</button>
+                        }
+                    </div>
+                    <label class="idle-grace">nach
+                        <select @bind="_grace">
+                            @foreach (var g in GraceOptions) { <option value="@g">@(g == 0 ? "sofort" : $"{g} Min")</option> }
+                        </select>
+                        Leerlauf
+                    </label>
+                    <button class="btn-x primary" disabled="@(!Projection.Configured)" @onclick="ArmAsync"><i class="bi bi-power"></i> Scharf schalten</button>
+                </div>
+                @if (!Projection.Configured) { <p class="hint-sm">Nur mit eingerichtetem XKOrchestrator verfügbar.</p> }
+            </Authorized>
+            <NotAuthorized><p class="hint-sm"><i class="bi bi-lock"></i> Nur für Administratoren.</p></NotAuthorized>
+        </AuthorizeView>
+    } else {
+        var s = Idle.Current;
+        <div class="idle-status st-@Idle.Status.ToString().ToLowerInvariant()" role="status">
+            @switch (Idle.Status) {
+                case IdleStatus.Counting:
+                    var left = Idle.FiresAt is { } f ? f - DateTimeOffset.UtcNow : TimeSpan.Zero;
+                    <i class="bi bi-hourglass-split"></i>
+                    <div><b>Alle Agents warten.</b> <span>@PowerControlService.DisplayName(s.Action) in @(left > TimeSpan.Zero ? $"{(int)left.TotalMinutes}:{left.Seconds:00}" : "wenigen Sekunden") – solange niemand wieder anfängt.</span></div>
+                    break;
+                case IdleStatus.Busy:
+                    <i class="bi bi-lightning-charge"></i>
+                    <div>
+                        <b>Wartet, bis alle fertig sind.</b> <span>Dann @PowerControlService.DisplayName(s.Action).ToLowerInvariant() nach @(s.GraceMinutes == 0 ? "sofort" : $"{s.GraceMinutes} Min").</span>
+                        <ul class="idle-busy">
+                            @foreach (var b in Idle.Busy.Take(8)) { <li><span class="muted">@b.Project:</span> @b.What</li> }
+                            @if (Idle.Busy.Count > 8) { <li class="muted">+ @(Idle.Busy.Count - 8) weitere</li> }
+                        </ul>
+                    </div>
+                    break;
+                case IdleStatus.Blocked:
+                    <i class="bi bi-sign-stop"></i>
+                    <div><b>Zurückgehalten von der Sicherheitsprüfung.</b> <span>@Idle.LastMessage – es wird weiter beobachtet.</span></div>
+                    break;
+                case IdleStatus.Firing:
+                    <i class="bi bi-power"></i>
+                    <div><b>Wird ausgeführt …</b></div>
+                    break;
+                default:
+                    <i class="bi bi-question-circle"></i>
+                    <div><b>Zustand unbekannt.</b> <span>Der Orchestrator ist nicht erreichbar – es wird nichts ausgelöst.</span></div>
+                    break;
+            }
+        </div>
+        <p class="hint-sm">Scharf seit @Fmt.Rel(s.ArmedAt) von @s.ArmedBy · einmalig, schaltet sich danach ab · ungespeicherte Editor-Pakete oder Sperren halten die Aktion zurück.</p>
+        <AuthorizeView Roles="Administrator">
+            <Authorized>
+                <button class="btn-x ghost" @onclick="DisarmAsync"><i class="bi bi-x-lg"></i> Abschalten</button>
+            </Authorized>
+        </AuthorizeView>
+    }
+</section>
+
+@code {
+    private static readonly PowerAction[] Actions = [PowerAction.Sleep, PowerAction.Hibernate, PowerAction.Shutdown];
+    private static readonly int[] GraceOptions = [0, 2, 5, 10, 15, 30];
+
+    [Parameter] public string? Class { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private PowerAction _action = PowerAction.Sleep;
+    private int _grace = 5;
+    private Timer? _tick;
+
+    protected override void OnInitialized() {
+        Idle.Changed += OnChanged;
+        _tick = new Timer(_ => OnChanged(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ArmAsync() {
+        var user = (await AuthStateTask).User;
+        if (!user.IsInRole("Administrator")) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = "Keine Berechtigung." });
+            return;
+        }
+        Idle.Arm(_action, _grace, user.Identity?.Name ?? "unbekannt");
+        Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"{PowerControlService.DisplayName(_action)}, sobald alle Agents warten." });
+    }
+
+    private async Task DisarmAsync() {
+        var user = (await AuthStateTask).User;
+        if (!user.IsInRole("Administrator"))
+            return;
+        Idle.Disarm(user.Identity?.Name ?? "unbekannt");
+    }
+
+    public void Dispose() {
+        Idle.Changed -= OnChanged;
+        _tick?.Dispose();
+    }
+}
