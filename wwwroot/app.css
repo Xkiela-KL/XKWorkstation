@@ -1346,6 +1346,17 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 /* ── Leerlauf-Automatik ─────────────────────────────────────────── */
 .idle-watch.armed { border-color: rgba(129, 140, 248, 0.5); box-shadow: 0 0 0 1px rgba(129,140,248,0.2); }
 .idle-watch.idle-top { margin-bottom: 1.25rem; }
+
+/* Berechtigungen aus der Ferne */
+.remote-approvals.idle-top { margin-bottom: 1.25rem; }
+.remote-approvals .card-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.remote-approvals.has-pending { border-color: rgba(248, 113, 113, 0.6); box-shadow: 0 0 0 1px rgba(248,113,113,0.25); }
+.ra-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.ra-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
+  padding: .6rem .75rem; border-radius: 10px; background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.3); }
+.ra-main { display: flex; flex-direction: column; gap: .2rem; min-width: 0; flex: 1 1 260px; }
+.ra-what { white-space: pre-wrap; word-break: break-word; font-size: .82rem; }
+.ra-actions { display: flex; gap: .5rem; }
 .idle-form { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; margin-top: 0.4rem; }
 .idle-grace { display: flex; align-items: center; gap: 0.4rem; color: var(--text-dim); font-size: 0.88rem; }
 .idle-grace select { background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text); border-radius: 10px; padding: 0.4rem 0.55rem; }

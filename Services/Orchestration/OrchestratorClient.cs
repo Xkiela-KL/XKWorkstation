@@ -73,6 +73,12 @@ namespace XKWorkstation.Services.Orchestration {
 		public Task<OrchestratorReply> RegisterAgentAsync(string projectId, string name, string? worktreeId, string provider, ActorDto actor) =>
 			PostAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/agents", new { name, worktreeId, provider, actor });
 
+		public Task<OrchestratorReply> SetRemoteApprovalsAsync(bool enabled, ActorDto actor) =>
+			PostAsync("api/v1/permissions/settings", new { enabled, actor });
+
+		public Task<OrchestratorReply> DecidePermissionAsync(string id, bool allow, ActorDto actor) =>
+			PostAsync($"api/v1/permissions/{Uri.EscapeDataString(id)}/decision", new { allow, actor });
+
 		public Task<OrchestratorReply> AcknowledgeAgentAsync(string agentId, ActorDto actor) =>
 			PostAsync($"api/v1/agents/{Uri.EscapeDataString(agentId)}/acknowledge", new { actor });
 

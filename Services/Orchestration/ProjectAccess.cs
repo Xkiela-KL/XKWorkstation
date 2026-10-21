@@ -66,6 +66,14 @@ namespace XKWorkstation.Services.Orchestration {
 		public Task<OrchestratorReply> RegisterAgentAsync(ClaimsPrincipal user, string projectId, string name, string? worktreeId, string provider) =>
 			Run(user, ProjectAccess.CanOperate, "Agent registriert", name, a => _client.RegisterAgentAsync(projectId, name, worktreeId, provider, a));
 
+		public Task<OrchestratorReply> SetRemoteApprovalsAsync(ClaimsPrincipal user, bool enabled) =>
+			Run(user, ProjectAccess.CanMaintain, enabled ? "Fernfreigaben eingeschaltet" : "Fernfreigaben ausgeschaltet", "global",
+				a => _client.SetRemoteApprovalsAsync(enabled, a));
+
+		public Task<OrchestratorReply> DecidePermissionAsync(ClaimsPrincipal user, PermissionAskDto ask, bool allow) =>
+			Run(user, ProjectAccess.CanMaintain, allow ? "Berechtigung erteilt" : "Berechtigung abgelehnt", ask.Summary,
+				a => _client.DecidePermissionAsync(ask.Id, allow, a));
+
 		public Task<OrchestratorReply> AcknowledgeAsync(ClaimsPrincipal user, string agentId) =>
 			Run(user, ProjectAccess.CanOperate, "Als erledigt markiert", agentId, a => _client.AcknowledgeAgentAsync(agentId, a));
 

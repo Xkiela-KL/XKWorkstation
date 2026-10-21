@@ -6,6 +6,7 @@
 
 <ProjectHeader />
 <StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
+<RemoteApprovalsCard Class="idle-top" ShowToggle="true" />
 <IdleWatchCard Class="idle-top" />
 
 @{ var projects = Projection.Latest?.Projects ?? []; }

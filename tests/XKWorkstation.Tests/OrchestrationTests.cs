@@ -162,7 +162,9 @@ namespace XKWorkstation.Tests {
 				   "jobs":[{"id":"job_1","projectId":"barista-life","type":"Build","state":"Queued","createdUtc":"2026-10-21T08:00:00Z",
 				     "updatedUtc":"2026-10-21T08:00:00Z","actor":"admin","params":{"target":"Editor","commit":"0123456789"},"version":2}],
 				   "approvals":[],"leases":[],"reservations":[],"buildTargets":["Editor"],
-				   "capabilities":{"claudeStart":true,"build":true,"editorRestart":true,"observation":true,"coordination":true,"autonomousResume":false}}]}
+				   "capabilities":{"claudeStart":true,"build":true,"editorRestart":true,"observation":true,"coordination":true,"autonomousResume":false}}],
+				 "remoteApprovalsEnabled":true,"pendingPermissions":[{"id":"perm_1","sessionId":"claude-code:s1","projectId":"barista-life",
+				   "tool":"Bash","summary":"Bash: git push","createdUtc":"2026-10-21T08:00:00Z","expiresUtc":"2026-10-21T08:10:00Z","state":"Pending"}]}
 				""";
 			var s = JsonSerializer.Deserialize<HostSnapshot>(json, OrchestratorClient.JsonOptions)!;
 			var p = Assert.Single(s.Projects);
@@ -172,6 +174,8 @@ namespace XKWorkstation.Tests {
 			Assert.Equal("Editor", p.Jobs[0].Param("target"));
 			Assert.True(p.Jobs[0].IsActive);
 			Assert.False(p.Capabilities.AutonomousResume);
+			Assert.True(s.RemoteApprovalsEnabled);
+			Assert.Equal("Bash: git push", Assert.Single(s.PendingPermissions).Summary);
 		}
 
 		[Fact]

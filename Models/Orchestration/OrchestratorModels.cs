@@ -15,6 +15,18 @@ namespace XKWorkstation.Models.Orchestration {
 		public string TunnelState { get; set; } = "";
 		public List<LeaseDto> HostLeases { get; set; } = [];
 		public List<ProjectSnapshot> Projects { get; set; } = [];
+		public bool RemoteApprovalsEnabled { get; set; }
+		public List<PermissionAskDto> PendingPermissions { get; set; } = [];
+	}
+
+	public sealed class PermissionAskDto {
+		public string Id { get; set; } = "";
+		public string SessionId { get; set; } = "";
+		public string? ProjectId { get; set; }
+		public string Tool { get; set; } = "";
+		public string Summary { get; set; } = "";
+		public DateTimeOffset CreatedUtc { get; set; }
+		public DateTimeOffset ExpiresUtc { get; set; }
 	}
 
 	public sealed class ProjectSnapshot {

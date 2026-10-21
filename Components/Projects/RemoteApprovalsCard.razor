@@ -1,0 +1,80 @@
+@* Berechtigungsdialoge aus der Ferne: Schalter (global) und offene Anfragen mit Erlauben/Ablehnen. *@
+@implements IDisposable
+@inject OrchestratorProjection Projection
+@inject ProjectCommandService Commands
+@inject ToastService Toast
+
+@{ var snap = Projection.Latest; var pending = snap?.PendingPermissions ?? []; var enabled = snap?.RemoteApprovalsEnabled == true; }
+@if (snap is not null && (pending.Count > 0 || ShowToggle)) {
+    <section class="card-x remote-approvals @(pending.Count > 0 ? "has-pending" : "") @Class" aria-labelledby="h-ra">
+        <div class="card-head">
+            <h2 id="h-ra"><i class="bi bi-shield-lock"></i> Berechtigungen aus der Ferne</h2>
+            @if (_canMaintain) {
+                <label class="switch" title="@(enabled ? "Anfragen warten auf deine Entscheidung hier (max. 10 Min)" : "Dialoge erscheinen wie gewohnt nur in Claude")">
+                    <input type="checkbox" checked="@enabled" disabled="@(_busy || !Projection.IsConnected)" @onchange="ToggleAsync" />
+                    <span class="slider"></span>
+                </label>
+            }
+        </div>
+        @if (pending.Count == 0) {
+            <p class="hint-sm">@(enabled
+                ? "An: Fragt ein Agent nach einer Berechtigung, erscheint sie hier zum Erlauben oder Ablehnen. Ohne Entscheidung zeigt Claude nach 10 Min den normalen Dialog."
+                : "Aus: Berechtigungsdialoge erscheinen wie gewohnt nur in Claude. Einschalten, wenn du unterwegs bist.")</p>
+        }
+        <ul class="ra-list">
+            @foreach (var ask in pending) {
+                var current = ask;
+                var agent = Projection.Latest?.Projects.SelectMany(p => p.Agents).FirstOrDefault(a => a.Id == ask.SessionId);
+                <li>
+                    <div class="ra-main">
+                        <b>@(agent?.Topic ?? agent?.Name ?? "Agent")</b>
+                        <code class="ra-what">@ask.Summary</code>
+                        <span class="muted">seit @Fmt.Rel(ask.CreatedUtc) · Dialog in Claude ab @ask.ExpiresUtc.ToLocalTime().ToString("HH:mm")</span>
+                    </div>
+                    @if (_canMaintain) {
+                        <div class="ra-actions">
+                            <button class="btn-x primary" disabled="@_busy" @onclick="() => DecideAsync(current, true)"><i class="bi bi-check2"></i> Erlauben</button>
+                            <button class="btn-x ghost danger" disabled="@_busy" @onclick="() => DecideAsync(current, false)"><i class="bi bi-x"></i> Ablehnen</button>
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter] public string? Class { get; set; }
+    /// <summary>Schalter auch ohne offene Anfragen zeigen (Projects-Übersicht); sonst nur bei Anfragen.</summary>
+    [Parameter] public bool ShowToggle { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private System.Security.Claims.ClaimsPrincipal _user = new();
+    private bool _canMaintain;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() {
+        _user = (await AuthStateTask).User;
+        _canMaintain = ProjectAccess.CanMaintain(_user);
+        Projection.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ToggleAsync(ChangeEventArgs e) {
+        _busy = true;
+        var on = e.Value is bool b && b;
+        var r = await Commands.SetRemoteApprovalsAsync(_user, on);
+        Toast.Notify(new ToastMessage { Type = r.Ok ? ToastType.Success : ToastType.Danger, Message = r.Ok ? (on ? "Fernfreigaben an." : "Fernfreigaben aus – offene Anfragen gehen an Claude zurück.") : r.Message });
+        _busy = false;
+    }
+
+    private async Task DecideAsync(PermissionAskDto ask, bool allow) {
+        _busy = true;
+        var r = await Commands.DecidePermissionAsync(_user, ask, allow);
+        Toast.Notify(new ToastMessage { Type = r.Ok ? ToastType.Success : ToastType.Warning, Message = r.Ok ? (allow ? "Erlaubt." : "Abgelehnt.") : r.Message });
+        _busy = false;
+    }
+
+    public void Dispose() => Projection.Changed -= OnChanged;
+}
