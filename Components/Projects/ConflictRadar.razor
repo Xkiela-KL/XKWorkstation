@@ -1,0 +1,38 @@
+@* Dieselbe Datei in mehreren Worktrees: Assets sind nicht mergefähig (rot), Code droht Merge-Konflikte (gelb). *@
+
+@{ var overlaps = Git?.Overlaps.Where(o => o.Severity != "low").ToList() ?? []; }
+@if (overlaps.Count > 0) {
+    var high = overlaps.Count(o => o.Severity == "high");
+    <section class="card-x conflict-radar @(high > 0 ? "has-high" : "")" aria-labelledby="h-radar">
+        <div class="card-head">
+            <h2 id="h-radar"><i class="bi bi-radar"></i> Konflikt-Radar</h2>
+            <span class="card-sub">@(high > 0 ? $"{high} Asset(s) parallel geändert – nicht mergefähig" : "Code in mehreren Worktrees geändert – Merge prüfen")</span>
+        </div>
+        <ul>
+            @foreach (var o in overlaps.Take(Expanded ? 100 : 8)) {
+                <li class="sev-@o.Severity">
+                    <span class="cr-kind">@(o.Severity == "high" ? "Asset" : AgentInsights.CategoryLabel(o.Category))</span>
+                    <code class="cr-path" title="@o.Path">@o.Path</code>
+                    <span class="cr-where">@string.Join(" · ", o.Worktrees.Select(w => AgentsIn(w)))</span>
+                    @if (o.Uncommitted) { <span class="cr-flag">uncommittet</span> }
+                </li>
+            }
+        </ul>
+        @if (overlaps.Count > 8) {
+            <button class="chip chip-btn" @onclick="() => Expanded = !Expanded">@(Expanded ? "Weniger" : $"Alle {overlaps.Count} anzeigen")</button>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public ProjectGitDto? Git { get; set; }
+    [Parameter] public ProjectSnapshot? Project { get; set; }
+    private bool Expanded { get; set; }
+
+    private string AgentsIn(string worktree) {
+        var names = Project?.Agents.Where(a => (a.WorktreeId ?? "main") == worktree && a.State is "Working" or "Waiting" or "Silent")
+            .Select(a => a.Topic ?? a.Name).Take(2).ToList() ?? [];
+        var label = worktree == "main" ? "main" : worktree;
+        return names.Count == 0 ? label : $"{label} ({string.Join(", ", names)})";
+    }
+}

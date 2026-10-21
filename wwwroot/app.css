@@ -1263,3 +1263,75 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 .my-queue .q-text { color: var(--text-dim); font-size: 0.88rem; }
 .my-queue .q-time { color: var(--text-faint); font-size: 0.78rem; white-space: nowrap; }
 @media (max-width: 900px) { .my-queue li { grid-template-columns: 1fr auto; } .my-queue .q-text { grid-column: 1 / -1; } .my-queue .q-who { grid-column: 1; } }
+/* ── Agent-Karten, Konflikt-Radar, Worktree-Änderungen ───────────── */
+.section-title { font-size: 1.05rem; font-weight: 700; margin: 0.4rem 0 0.8rem; display: flex; gap: 0.5rem; align-items: center; }
+.section-title i { color: var(--accent); }
+.agent-cards { margin-bottom: 1.25rem; }
+.agent-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0.9rem; }
+.agent-card { --zc: var(--accent); background: var(--card); border: 1px solid var(--card-border); border-left: 4px solid var(--zc); border-radius: var(--radius-sm); padding: 0.8rem 0.95rem; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.agent-card header { display: flex; align-items: flex-start; gap: 0.6rem; }
+.agent-card .ac-title { font-weight: 700; color: var(--text); flex: 1; min-width: 0; }
+.agent-card .ac-zone { font-size: 0.75rem; color: var(--zc); white-space: nowrap; display: flex; gap: 0.3rem; align-items: center; }
+.agent-card .ac-wait, .agent-card .ac-app { margin: 0; font-size: 0.85rem; color: var(--text-dim); display: flex; gap: 0.45rem; }
+.agent-card .ac-wait { color: var(--text); }
+.agent-card .ac-wait i { color: var(--zc); }
+.ac-progress { display: flex; align-items: center; gap: 0.6rem; font-size: 0.78rem; color: var(--text-dim); }
+.ac-progress .bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.ac-progress .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--zc), var(--ok)); border-radius: 99px; }
+.ac-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; }
+.ac-checklist li { display: flex; gap: 0.45rem; align-items: baseline; color: var(--text-dim); }
+.ac-checklist li.done { color: var(--text-faint); }
+.ac-checklist li.done span { text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.2); }
+.ac-checklist li.done i { color: var(--ok); }
+.ac-checklist li.active { color: var(--text); font-weight: 600; }
+.ac-checklist li.active i { color: var(--accent-2); }
+.ac-checklist li.open i { color: var(--text-faint); }
+.ac-checklist li.more { color: var(--text-faint); font-size: 0.75rem; }
+.ac-meta-line { font-size: 0.72rem; color: var(--text-faint); }
+.ac-facts { display: grid; grid-template-columns: 1.2rem 1fr; gap: 0.25rem 0.4rem; margin: 0.2rem 0 0; font-size: 0.8rem; }
+.ac-facts dt { color: var(--text-faint); }
+.ac-facts dd { margin: 0; color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
+.ac-issues { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.ac-issues a, .ac-issues span { background: rgba(129,140,248,0.12); border-radius: 99px; padding: 0 0.5rem; font-size: 0.75rem; }
+.ac-note { margin: 0; font-size: 0.74rem; color: var(--text-faint); }
+
+.conflict-radar { margin-bottom: 1.25rem; border-color: rgba(251, 191, 36, 0.45); }
+.conflict-radar.has-high { border-color: rgba(248, 113, 113, 0.6); box-shadow: 0 0 0 1px rgba(248,113,113,0.2); }
+.conflict-radar ul { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.conflict-radar li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto auto; gap: 0.6rem; align-items: baseline; font-size: 0.84rem; padding: 0.35rem 0.6rem; border-radius: 8px; background: rgba(255,255,255,0.025); border-left: 3px solid var(--warn); }
+.conflict-radar li.sev-high { border-left-color: var(--danger); }
+.conflict-radar .cr-kind { font-weight: 700; color: var(--warn); font-size: 0.75rem; }
+.conflict-radar li.sev-high .cr-kind { color: var(--danger); }
+.conflict-radar .cr-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflict-radar .cr-where { color: var(--text-dim); font-size: 0.78rem; }
+.conflict-radar .cr-flag { font-size: 0.7rem; color: var(--danger); }
+
+.wt-changes { margin-bottom: 1.25rem; }
+.wtc-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.wtc-row { border: 1px solid var(--card-border); border-radius: 10px; background: rgba(255,255,255,0.02); }
+.wtc-row.has-assets { border-left: 3px solid var(--danger); }
+.wtc-row > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.4rem 0.7rem; align-items: center; padding: 0.55rem 0.75rem; list-style: none; }
+.wtc-row > summary::-webkit-details-marker { display: none; }
+.wtc-name { font-weight: 600; }
+.wtc-branch { font-size: 0.78rem; }
+.wtc-agents { color: var(--text-dim); font-size: 0.8rem; flex: 1; min-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wtc-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.wtc-chip { font-size: 0.72rem; padding: 0.05rem 0.5rem; border-radius: 99px; background: rgba(255,255,255,0.06); color: var(--text-dim); white-space: nowrap; }
+.wtc-chip.cat-cpp { background: rgba(192,132,252,0.15); color: #d8b4fe; }
+.wtc-chip.cat-asset { background: rgba(248,113,113,0.15); color: #fca5a5; }
+.wtc-chip.cat-config { background: rgba(251,191,36,0.12); color: #fcd34d; }
+.wtc-chip.warn { background: rgba(251,191,36,0.15); color: var(--warn); }
+.wtc-chip.ok { background: rgba(52,211,153,0.12); color: var(--ok); }
+.wtc-body { padding: 0 0.85rem 0.75rem; }
+.wtc-body h3 { font-size: 0.8rem; color: var(--text-dim); margin: 0.6rem 0 0.3rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.wtc-files, .wtc-commits { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; display: flex; flex-direction: column; gap: 0.15rem; }
+.wtc-files code, .wtc-commits code { overflow-wrap: anywhere; }
+.wtc-st { display: inline-block; min-width: 5.5rem; font-size: 0.7rem; color: var(--text-faint); }
+.wtc-st.st-neu, .wtc-st.st-hinzugefügt { color: var(--ok); }
+.wtc-st.st-gelöscht, .wtc-st.st-Konflikt { color: var(--danger); }
+
+@media (max-width: 640px) {
+    .agent-card-grid { grid-template-columns: 1fr; }
+    .conflict-radar li { grid-template-columns: 3.5rem minmax(0, 1fr); }
+    .conflict-radar .cr-where, .conflict-radar .cr-flag { grid-column: 2; }
+}

@@ -19,7 +19,11 @@ else {
 
     @* ── Zustände getrennt: PC, Orchestrator, Editor, MCP, Agents ───────────────── *@
     @* ── Lagebild: wo stehen die Agents gerade? ────────────────────────────── *@
-    <AgentMap Model="@AgentPlacement.Compute(p, Projection.Latest?.HostLeases ?? [], DateTimeOffset.UtcNow)" ProjectId="@p.Id" Editor="@p.Editor" />
+    var map = AgentPlacement.Compute(p, Projection.Latest?.HostLeases ?? [], DateTimeOffset.UtcNow);
+    <AgentMap Model="@map" ProjectId="@p.Id" Editor="@p.Editor" />
+    <ConflictRadar Git="@p.Git" Project="@p" />
+    <AgentCards Project="@p" Map="@map" />
+    <WorktreeChanges Project="@p" />
 
     <div class="stat-row tiles">
         <div class="stat">

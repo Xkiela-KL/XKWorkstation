@@ -1,0 +1,74 @@
+@* Alle Worktrees mit Aktivität: nicht committete Dateien, Stand gegenüber main, Push-Zustand, letzte Commits. *@
+
+@{ var rows = Project.Git?.Worktrees.Where(w => w.HasActivity || HasAgent(w.WorktreeId)).OrderByDescending(w => w.WorktreeId == "main").ThenByDescending(w => w.Changes.Count).ThenByDescending(w => w.AheadMain).ToList() ?? []; }
+<section class="card-x wt-changes" aria-labelledby="h-wtc">
+    <div class="card-head">
+        <h2 id="h-wtc"><i class="bi bi-git"></i> Worktrees &amp; Änderungen</h2>
+        <span class="card-sub">@rows.Count aktiv · Stand @Fmt.Rel(Project.Git?.ScannedUtc)</span>
+    </div>
+    @if (Project.Git is null) {
+        <p class="empty"><i class="bi bi-hourglass"></i> Git-Stand wird ermittelt …</p>
+    } else if (rows.Count == 0) {
+        <p class="empty"><i class="bi bi-check2-all"></i> Keine offenen Änderungen in den Worktrees.</p>
+    } else {
+        <div class="wtc-list">
+            @foreach (var w in rows) {
+                var isMain = w.WorktreeId == "main";
+                <details class="wtc-row @(w.Count("Asset") > 0 ? "has-assets" : "")">
+                    <summary>
+                        <span class="wtc-name">@(isMain ? "main (Hauptordner)" : w.WorktreeId)</span>
+                        <code class="wtc-branch">@(w.Branch ?? "detached")</code>
+                        <span class="wtc-agents">@AgentNames(w.WorktreeId)</span>
+                        <span class="wtc-chips">
+                            @foreach (var c in new[] { "Cpp", "Asset", "Config", "Other" }) {
+                                var n = w.Count(c);
+                                if (n > 0) { <span class="wtc-chip cat-@c.ToLowerInvariant()" title="nicht committet">@n @AgentInsights.CategoryLabel(c)</span> }
+                            }
+                            @if (isMain) {
+                                if (w.AheadMain > 0) { <span class="wtc-chip warn" title="lokale Commits, die origin/main noch nicht hat">↑@w.AheadMain nicht gepusht</span> }
+                                if (w.BehindMain > 0) { <span class="wtc-chip">↓@w.BehindMain hinter origin</span> }
+                            } else {
+                                if (w.AheadMain > 0) { <span class="wtc-chip" title="Commits vor main">↑@w.AheadMain</span> }
+                                if (w.BehindMain > 0) { <span class="wtc-chip" title="Commits hinter main">↓@w.BehindMain</span> }
+                                <span class="wtc-chip @(w.HasUpstream && w.AheadUpstream == 0 ? "ok" : "")">@(w.HasUpstream ? (w.AheadUpstream > 0 ? $"{w.AheadUpstream} ungepusht" : "gepusht") : "nur lokal")</span>
+                            }
+                            @if (w.Insertions + w.Deletions > 0) { <span class="wtc-chip">+@w.Insertions/−@w.Deletions</span> }
+                        </span>
+                    </summary>
+                    <div class="wtc-body">
+                        @if (w.Error is { } err) { <p class="hint-sm">Git: @err</p> }
+                        @if (w.Changes.Count > 0) {
+                            <h3>Nicht committet</h3>
+                            <ul class="wtc-files">
+                                @foreach (var f in w.Changes.OrderBy(f => f.Category).ThenBy(f => f.Path).Take(60)) {
+                                    <li><span class="wtc-st st-@f.Status">@f.Status</span> <code>@f.Path</code></li>
+                                }
+                                @if (w.Changes.Count > 60) { <li class="muted">+ @(w.Changes.Count - 60) weitere</li> }
+                            </ul>
+                        }
+                        @if (w.Commits.Count > 0) {
+                            <h3>@(isMain ? "Letzte Commits" : "Commits auf dem Branch")</h3>
+                            <ul class="wtc-commits">
+                                @foreach (var c in w.Commits.Take(8)) {
+                                    <li><code>@c.Sha[..8]</code> @c.Subject <span class="muted">· @c.Author · @Fmt.Rel(c.When)</span></li>
+                                }
+                            </ul>
+                        }
+                        @if (!isMain && w.BranchFileCount > 0) { <p class="hint-sm">@w.BranchFileCount Datei(en) gegenüber main geändert.</p> }
+                    </div>
+                </details>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ProjectSnapshot Project { get; set; } = default!;
+
+    private bool HasAgent(string wt) => Project.Agents.Any(a => (a.WorktreeId ?? "main") == wt && a.State is "Working" or "Waiting" or "Silent");
+
+    private string AgentNames(string wt) {
+        var names = Project.Agents.Where(a => (a.WorktreeId ?? "main") == wt && a.State is "Working" or "Waiting" or "Silent").Select(a => a.Topic ?? a.Name).ToList();
+        return names.Count == 0 ? "" : names.Count <= 2 ? string.Join(", ", names) : $"{names[0]} +{names.Count - 1}";
+    }
+}

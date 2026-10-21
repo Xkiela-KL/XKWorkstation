@@ -36,8 +36,57 @@ namespace XKWorkstation.Models.Orchestration {
 		public List<ReservationDto> Reservations { get; set; } = [];
 		public List<string> BuildTargets { get; set; } = [];
 		public CapabilitiesDto Capabilities { get; set; } = new();
+		public ProjectGitDto? Git { get; set; }
+		public string? IssueUrlTemplate { get; set; }
+		public string? MainBranch { get; set; }
 
 		public bool IsUnreal => Kind.Equals("unreal", StringComparison.OrdinalIgnoreCase);
+	}
+
+	public sealed class ProjectGitDto {
+		public List<WorktreeGitDto> Worktrees { get; set; } = [];
+		public List<FileOverlapDto> Overlaps { get; set; } = [];
+		public DateTimeOffset ScannedUtc { get; set; }
+	}
+
+	public sealed class WorktreeGitDto {
+		public string WorktreeId { get; set; } = "";
+		public string? Branch { get; set; }
+		public int AheadMain { get; set; }
+		public int BehindMain { get; set; }
+		public bool HasUpstream { get; set; }
+		public int AheadUpstream { get; set; }
+		public int BehindUpstream { get; set; }
+		public List<GitChangeDto> Changes { get; set; } = [];
+		public int Insertions { get; set; }
+		public int Deletions { get; set; }
+		public List<GitCommitDto> Commits { get; set; } = [];
+		public int BranchFileCount { get; set; }
+		public string? Error { get; set; }
+
+		public int Count(string category) => Changes.Count(c => c.Category == category);
+		public bool HasActivity => Changes.Count > 0 || AheadMain > 0 || AheadUpstream > 0;
+	}
+
+	public sealed class GitChangeDto {
+		public string Path { get; set; } = "";
+		public string Status { get; set; } = "";
+		public string Category { get; set; } = "";
+	}
+
+	public sealed class GitCommitDto {
+		public string Sha { get; set; } = "";
+		public string Subject { get; set; } = "";
+		public string Author { get; set; } = "";
+		public DateTimeOffset When { get; set; }
+	}
+
+	public sealed class FileOverlapDto {
+		public string Path { get; set; } = "";
+		public string Category { get; set; } = "";
+		public List<string> Worktrees { get; set; } = [];
+		public bool Uncommitted { get; set; }
+		public string Severity { get; set; } = "";
 	}
 
 	public sealed class CapabilitiesDto {
@@ -111,6 +160,13 @@ namespace XKWorkstation.Models.Orchestration {
 		public string? WaitKind { get; set; }
 		public string? WaitSummary { get; set; }
 		public DateTimeOffset? WaitUtc { get; set; }
+		public string? StatusText { get; set; }
+		public DateTimeOffset? StatusUtc { get; set; }
+		public string? Model { get; set; }
+		public string? Effort { get; set; }
+		public int? Turns { get; set; }
+		public string? AppStatus { get; set; }
+		public string? AppCategory { get; set; }
 	}
 
 	public sealed class JobDto {

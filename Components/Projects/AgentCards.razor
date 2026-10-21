@@ -1,0 +1,108 @@
+@* Pro aktivem Agent eine Karte: Was macht er, wie weit ist er, wo arbeitet er, was hat er geändert. *@
+
+@if (Agents.Count > 0) {
+    <section class="agent-cards" aria-labelledby="h-agentcards">
+        <h2 id="h-agentcards" class="section-title"><i class="bi bi-person-workspace"></i> Agents im Detail</h2>
+        <div class="agent-card-grid">
+            @foreach (var a in Agents) {
+                var agent = a.Agent;
+                var checklist = AgentInsights.ParseChecklist(agent.StatusText);
+                var wt = Project.Worktrees.FirstOrDefault(w => w.Id == (agent.WorktreeId ?? "main"));
+                var git = AgentInsights.GitFor(Project, agent.WorktreeId);
+                var issues = AgentInsights.Issues(agent, wt?.Branch, Project.IssueUrlTemplate);
+                var (zt, zi, _) = AgentPlacement.Describe(a.Zone);
+                <article class="agent-card zone-@a.Zone.ToString().ToLowerInvariant()">
+                    <header>
+                        <a class="ac-title" href="@($"/projects/{Project.Id}/agents/{Uri.EscapeDataString(agent.Id)}")">@a.Label</a>
+                        <span class="ac-zone"><i class="bi @zi"></i> @zt</span>
+                    </header>
+
+                    @if (a.Zone is AgentZone.NeedsYou or AgentZone.AwaitsFinish && !string.IsNullOrEmpty(agent.WaitSummary)) {
+                        <p class="ac-wait"><i class="bi @AgentPlacement.WaitIcon(agent)"></i> @agent.WaitSummary</p>
+                    } else if (!string.IsNullOrEmpty(agent.AppStatus)) {
+                        <p class="ac-app"><i class="bi bi-chat-square-text"></i> @agent.AppStatus</p>
+                    }
+
+                    @if (checklist is { Items.Count: > 0 }) {
+                        <div class="ac-progress" title="@checklist.Done von @checklist.Items.Count Punkten erledigt">
+                            <div class="bar"><span style="width:@(checklist.Percent)%"></span></div>
+                            <span>@checklist.Done/@checklist.Items.Count</span>
+                        </div>
+                        <ul class="ac-checklist">
+                            @foreach (var item in checklist.Items.Take(8)) {
+                                <li class="@item.State.ToString().ToLowerInvariant()">
+                                    <i class="bi @(item.State switch { ChecklistState.Done => "bi-check-circle-fill", ChecklistState.Active => "bi-play-circle-fill", _ => "bi-circle" })" aria-hidden="true"></i>
+                                    <span>@item.Text</span>
+                                </li>
+                            }
+                            @if (checklist.Items.Count > 8) {
+                                <li class="more">+ @(checklist.Items.Count - 8) weitere</li>
+                            }
+                        </ul>
+                        @if (agent.StatusUtc is { } su) {
+                            <span class="ac-meta-line">Statusmeldung @Fmt.Rel(su)</span>
+                        }
+                    } else if (checklist?.Title is { } ct) {
+                        <p class="ac-app"><i class="bi bi-megaphone"></i> @ct</p>
+                    }
+
+                    <dl class="ac-facts">
+                        <dt><i class="bi bi-diagram-2"></i></dt>
+                        <dd>@(wt is null ? "–" : wt.IsMain ? "Hauptordner" : wt.Id) · <code>@(wt?.Branch ?? "detached")</code></dd>
+                        @if (git is not null) {
+                            <dt><i class="bi bi-git"></i></dt>
+                            <dd>@GitLine(git, wt?.IsMain == true)</dd>
+                            @if (git.Commits.FirstOrDefault() is { } lc) {
+                                <dt><i class="bi bi-clock-history"></i></dt>
+                                <dd class="ac-commit" title="@lc.Sha">@lc.Subject <span class="muted">· @Fmt.Rel(lc.When)</span></dd>
+                            }
+                        }
+                        @if (AgentInsights.ModelLabel(agent) is { Length: > 0 } ml) {
+                            <dt><i class="bi bi-cpu"></i></dt>
+                            <dd>@ml</dd>
+                        }
+                        @if (issues.Count > 0) {
+                            <dt><i class="bi bi-ticket-perforated"></i></dt>
+                            <dd class="ac-issues">
+                                @foreach (var i in issues) {
+                                    if (i.Url is { } url) { <a href="@url" target="_blank" rel="noopener">#@i.Number</a> } else { <span>#@i.Number</span> }
+                                }
+                            </dd>
+                        }
+                    </dl>
+                    @if (wt?.IsMain == true && git?.Changes.Count > 0) {
+                        <p class="ac-note"><i class="bi bi-info-circle"></i> Arbeitet im Hauptordner – die Änderungen dort teilen sich alle Threads in <code>main</code>.</p>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectSnapshot Project { get; set; } = default!;
+    [Parameter, EditorRequired] public AgentMapModel Map { get; set; } = default!;
+
+    // Reihenfolge wie im Lagebild: rot zuerst, dann Arbeitsbereiche, dann wartend.
+    private List<PlacedAgent> Agents => Map.Agents.Where(a => a.Agent.State != "Registered").OrderBy(a => a.Zone).ThenByDescending(a => a.Since).ToList();
+
+    private static string GitLine(WorktreeGitDto g, bool isMain) {
+        var parts = new List<string>();
+        if (g.Changes.Count > 0) {
+            var cats = new[] { "Cpp", "Asset", "Config", "Other" }.Select(c => (c, n: g.Count(c))).Where(x => x.n > 0)
+                .Select(x => $"{x.n} {AgentInsights.CategoryLabel(x.c)}");
+            parts.Add($"nicht committet: {string.Join(", ", cats)}");
+        } else {
+            parts.Add("nichts uncommittet");
+        }
+        if (isMain) {
+            if (g.AheadMain > 0) parts.Add($"{g.AheadMain} Commit(s) nicht gepusht");
+            if (g.BehindMain > 0) parts.Add($"{g.BehindMain} hinter origin");
+        } else {
+            parts.Add($"{g.AheadMain} vor / {g.BehindMain} hinter main");
+            parts.Add(g.HasUpstream ? (g.AheadUpstream > 0 ? $"{g.AheadUpstream} nicht gepusht" : "gepusht") : "nur lokal");
+        }
+        if (g.Insertions + g.Deletions > 0) parts.Add($"+{g.Insertions}/−{g.Deletions}");
+        return string.Join(" · ", parts);
+    }
+}
