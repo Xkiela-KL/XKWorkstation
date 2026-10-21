@@ -33,7 +33,7 @@ namespace XKWorkstation.Tests {
 			Assert.Equal(AgentZone.Editor, m.Agents.Single(a => a.Label == "ui-demo").Zone);
 			Assert.Equal("BP_Train", m.Agents.Single(a => a.Label == "ui-demo").Detail);
 			Assert.Equal(AgentZone.Cpp, m.Agents.Single(a => a.Label == "footsteps").Zone);
-			Assert.Equal(AgentZone.WaitUser, m.Agents.Single(a => a.Label == "main").Zone);
+			Assert.Equal(AgentZone.AwaitsFinish, m.Agents.Single(a => a.Label == "main").Zone);
 			Assert.Equal(AgentZone.Other, m.Agents.Single(a => a.Label == "stacking").Zone); // Bereich veraltet
 			Assert.Equal(AgentZone.Unclear, m.Agents.Single(a => a.Label == "phone").Zone);
 			Assert.Equal(1, m.EndedRecently);
@@ -75,6 +75,27 @@ namespace XKWorkstation.Tests {
 			Assert.Equal(AgentZone.Editor, holder.Zone);
 			Assert.Equal(AgentZone.WaitEditor, m.Agents.Single(a => a.Label == "boss-key").Zone);
 			Assert.Equal(["ui-demo"], m.Restart!.BlockedBy.Select(b => b.Label));
+		}
+
+		[Theory]
+		[InlineData("Waiting", "Question", AgentZone.NeedsYou)]
+		[InlineData("Waiting", "Problem", AgentZone.NeedsYou)]
+		[InlineData("Working", "Permission", AgentZone.NeedsYou)]
+		[InlineData("Waiting", "Test", AgentZone.AwaitsFinish)]
+		[InlineData("Waiting", "Review", AgentZone.AwaitsFinish)]
+		[InlineData("Waiting", null, AgentZone.AwaitsFinish)]
+		public void WaitKindDecidesRedOrBlue(string state, string? kind, AgentZone expected) {
+			var a = Agent("a", "ui-demo", state: state);
+			a.WaitKind = kind;
+			Assert.Equal(expected, Map(new ProjectSnapshot { Id = "bl", Agents = [a] }).Agents.Single().Zone);
+		}
+
+		[Fact]
+		public void RecentCrashNeedsYouOldCrashIsHidden() {
+			var recent = Agent("a", "ui-demo", state: "Crashed"); recent.EndedUtc = Now.AddMinutes(-10);
+			var old = Agent("b", "old", state: "Crashed"); old.EndedUtc = Now.AddHours(-3);
+			var m = Map(new ProjectSnapshot { Id = "bl", Agents = [recent, old] });
+			Assert.Equal(AgentZone.NeedsYou, Assert.Single(m.Agents).Zone);
 		}
 
 		[Fact]

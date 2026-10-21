@@ -108,6 +108,9 @@ namespace XKWorkstation.Models.Orchestration {
 		public string? ActivityDetail { get; set; }
 		public DateTimeOffset? ActivityUtc { get; set; }
 		public string? Topic { get; set; }
+		public string? WaitKind { get; set; }
+		public string? WaitSummary { get; set; }
+		public DateTimeOffset? WaitUtc { get; set; }
 	}
 
 	public sealed class JobDto {

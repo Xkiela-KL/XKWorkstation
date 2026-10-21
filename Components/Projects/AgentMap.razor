@@ -60,8 +60,8 @@
                         }
                         @if (zone is AgentZone.WaitBuild or AgentZone.WaitEditor) {
                             <span class="fig-badge"><i class="bi bi-hourglass-split"></i></span>
-                        } else if (zone == AgentZone.WaitUser) {
-                            <span class="fig-badge"><i class="bi bi-question-lg"></i></span>
+                        } else if (zone is AgentZone.NeedsYou or AgentZone.AwaitsFinish) {
+                            <span class="fig-badge"><i class="bi @AgentPlacement.WaitIcon(a.Agent)"></i></span>
                         }
                         <span class="fig-name">@a.Label</span>
                         @if (a.Agent.Topic is not null) {
@@ -85,10 +85,29 @@
     <p class="empty"><i class="bi bi-moon-stars"></i> Gerade ist kein Agent aktiv.@(m.EndedRecently > 0 ? $" ({m.EndedRecently} in den letzten 24 Std beendet)" : "")</p>
 }
 
+@{ var queue = m.Agents.Where(a => a.Zone is AgentZone.NeedsYou or AgentZone.AwaitsFinish).OrderBy(a => a.Zone).ThenBy(a => a.Since).ToList(); }
+@if (queue.Count > 0) {
+    <section class="card-x my-queue" aria-labelledby="h-queue">
+        <div class="card-head">
+            <h2 id="h-queue"><i class="bi bi-inbox-fill"></i> Deine Warteschlange</h2>
+            <span class="card-sub">Rot zuerst, dann nach Wartezeit</span>
+        </div>
+        <ul>
+            @foreach (var q in queue) {
+                <li class="@(q.Zone == AgentZone.NeedsYou ? "urgent" : "finish")">
+                    <span class="q-kind"><i class="bi @AgentPlacement.WaitIcon(q.Agent)"></i> @AgentPlacement.WaitLabel(q.Agent)</span>
+                    <a class="q-who" href="@($"/projects/{ProjectId}/agents/{Uri.EscapeDataString(q.Agent.Id)}")">@q.Label</a>
+                    <span class="q-text">@(q.Agent.WaitSummary ?? q.Agent.EndReason ?? "–")</span>
+                    <span class="q-time" title="@Fmt.Abs(q.Since)">wartet seit @Fmt.Rel(q.Since).Replace("vor ", "")</span>
+                </li>
+            }
+        </ul>
+    </section>
+}
 @code {
     private static readonly AgentZone[] Zones = Enum.GetValues<AgentZone>();
     // Die Kernbereiche bleiben sichtbar, auch wenn leer – so ist das Bild immer gleich aufgebaut.
-    private static readonly HashSet<AgentZone> AlwaysShown = [AgentZone.Editor, AgentZone.Cpp, AgentZone.Build, AgentZone.WaitUser];
+    private static readonly HashSet<AgentZone> AlwaysShown = [AgentZone.NeedsYou, AgentZone.Editor, AgentZone.Cpp, AgentZone.Build, AgentZone.AwaitsFinish];
 
     [Parameter, EditorRequired] public AgentMapModel Model { get; set; } = default!;
     [Parameter, EditorRequired] public string ProjectId { get; set; } = "";

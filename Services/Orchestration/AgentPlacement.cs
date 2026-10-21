@@ -2,7 +2,11 @@ using XKWorkstation.Models.Orchestration;
 
 namespace XKWorkstation.Services.Orchestration {
 	/// <summary>Bereiche des Lagebilds in Anzeigereihenfolge.</summary>
-	public enum AgentZone { Editor, Cpp, Build, WaitBuild, WaitEditor, WaitUser, Other, Unclear }
+	/// <summary>
+	/// NeedsYou (rot): Frage, Erlaubnis, Fehler, Absturz – braucht sofort eine Reaktion.
+	/// AwaitsFinish (blau): Test/Abnahme oder fertig zur Durchsicht.
+	/// </summary>
+	public enum AgentZone { NeedsYou, Editor, Cpp, Build, WaitBuild, WaitEditor, AwaitsFinish, Other, Unclear }
 
 	public sealed record PlacedAgent(
 		AgentDto Agent,
@@ -40,7 +44,7 @@ namespace XKWorkstation.Services.Orchestration {
 			var buildWaiting = buildJobs.Any(j => j.State == "Queued");
 
 			var placed = new List<PlacedAgent>();
-			foreach (var a in p.Agents.Where(a => a.State is "Working" or "Waiting" or "Silent" or "Registered")) {
+			foreach (var a in p.Agents.Where(a => a.State is "Working" or "Waiting" or "Silent" or "Registered" || IsRecentCrash(a, now))) {
 				var mine = leases.Where(l => l.OwnerId.StartsWith(a.Id + "|", StringComparison.Ordinal)).ToList();
 				var held = mine.Where(l => l.State is "Granted" or "Suspect").ToList();
 				var queued = mine.Where(l => l.State == "Queued").ToList();
@@ -49,17 +53,20 @@ namespace XKWorkstation.Services.Orchestration {
 				var freshArea = a.ActivityUtc is { } t && now - t < AreaFreshness ? a.Activity : null;
 
 				var zone = a.State switch {
+					"Crashed" => AgentZone.NeedsYou,
+					_ when a.WaitKind == "Permission" => AgentZone.NeedsYou,
 					"Registered" or "Silent" => AgentZone.Unclear,
 					_ when queued.Any(l => l.Resource.EndsWith("/cpp-build", StringComparison.Ordinal)) => AgentZone.WaitBuild,
 					_ when queued.Any(l => l.Resource.StartsWith("editor/", StringComparison.Ordinal)) => AgentZone.WaitEditor,
-					"Waiting" => AgentZone.WaitUser,
+					"Waiting" => a.WaitKind is "Question" or "Problem" ? AgentZone.NeedsYou : AgentZone.AwaitsFinish,
 					_ when holdsBuild || freshArea == "Build" && a.CurrentTool is not null => AgentZone.Build,
 					_ when holdsEditor || freshArea == "Editor" => AgentZone.Editor,
 					_ when freshArea == "Cpp" => AgentZone.Cpp,
 					_ => AgentZone.Other
 				};
 				placed.Add(new PlacedAgent(a, zone, a.Topic ?? ShortLabel(a, p), a.WorktreeId ?? "main", DetailFor(zone, a, queued, leases, p),
-					zone is AgentZone.WaitBuild or AgentZone.WaitEditor ? queued.Min(l => (DateTimeOffset?)l.RequestedUtc) : a.ActivityUtc ?? a.LastEventUtc,
+					zone is AgentZone.WaitBuild or AgentZone.WaitEditor ? queued.Min(l => (DateTimeOffset?)l.RequestedUtc)
+						: zone is AgentZone.NeedsYou or AgentZone.AwaitsFinish ? a.WaitUtc ?? a.EndedUtc ?? a.LastEventUtc : a.ActivityUtc ?? a.LastEventUtc,
 					BlocksRestart: restartWaiting && holdsEditor,
 					BlocksBuild: buildWaiting && holdsBuild));
 			}
@@ -92,8 +99,9 @@ namespace XKWorkstation.Services.Orchestration {
 						return holder.Purpose.StartsWith("EditorRestart") ? "wegen Editor-Neustart" : holder.Purpose.StartsWith("Build") ? "wegen Build-Job" : holder.Purpose;
 					var other = p.Agents.FirstOrDefault(o => holder.OwnerId.StartsWith(o.Id + "|", StringComparison.Ordinal));
 					return other is null ? "wegen anderem Aufruf" : $"wegen {other.WorktreeId ?? "main"}";
-				case AgentZone.WaitUser:
-					return "Rückfrage/fertig";
+				case AgentZone.NeedsYou:
+				case AgentZone.AwaitsFinish:
+					return WaitLabel(a);
 				case AgentZone.Unclear:
 					return a.State == "Registered" ? "manuell, unbeobachtet" : "keine Meldung seit Längerem";
 				case AgentZone.Other:
@@ -103,13 +111,34 @@ namespace XKWorkstation.Services.Orchestration {
 			}
 		}
 
+		private static bool IsRecentCrash(AgentDto a, DateTimeOffset now) =>
+			a.State == "Crashed" && a.EndedUtc is { } e && now - e < TimeSpan.FromHours(1);
+
+		/// <summary>Kurzbezeichnung der Wartesorte.</summary>
+		public static string WaitLabel(AgentDto a) => a.State == "Crashed" ? "abgestürzt" : a.WaitKind switch {
+			"Question" => "hat eine Frage",
+			"Permission" => "braucht Erlaubnis",
+			"Problem" => "Fehler / blockiert",
+			"Test" => "bitte testen",
+			_ => "fertig – drüberschauen"
+		};
+
+		public static string WaitIcon(AgentDto a) => a.State == "Crashed" ? "bi-x-octagon" : a.WaitKind switch {
+			"Question" => "bi-question-lg",
+			"Permission" => "bi-shield-lock",
+			"Problem" => "bi-exclamation-lg",
+			"Test" => "bi-clipboard-check",
+			_ => "bi-eye"
+		};
+
 		public static (string Title, string Icon, string Hint) Describe(AgentZone z) => z switch {
 			AgentZone.Editor => ("Im Editor", "bi-controller", "arbeitet über MCP im Unreal-Editor"),
 			AgentZone.Cpp => ("C++", "bi-braces", "liest/ändert C++-Quellen"),
 			AgentZone.Build => ("Baut", "bi-hammer", "kompiliert gerade"),
 			AgentZone.WaitBuild => ("Wartet auf Build", "bi-hourglass-split", "Buildslot belegt"),
 			AgentZone.WaitEditor => ("Wartet auf Editor", "bi-hourglass-split", "Neustart oder exklusive Editor-Aktion läuft"),
-			AgentZone.WaitUser => ("Wartet auf dich", "bi-chat-dots", "Runde beendet – Antwort oder Freigabe nötig"),
+			AgentZone.NeedsYou => ("Braucht dich jetzt", "bi-exclamation-octagon-fill", "keine offenen Fragen, Fehler oder Erlaubnisse"),
+			AgentZone.AwaitsFinish => ("Wartet auf Abschluss", "bi-flag-fill", "nichts zum Testen oder Durchsehen"),
 			AgentZone.Other => ("Arbeitet", "bi-lightning-charge", "sonstige Arbeit"),
 			_ => ("Unklar", "bi-question-circle", "ohne aktuelle Meldung")
 		};
