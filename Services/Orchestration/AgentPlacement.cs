@@ -116,9 +116,14 @@ namespace XKWorkstation.Services.Orchestration {
 		/// Erledigt: ausdrücklich quittiert (gilt bis zur nächsten beendeten Runde) oder – bei „fertig, drüberschauen“ –
 		/// nach der letzten Antwort in der App angesehen. Testbitten brauchen eine Quittung oder Antwort.
 		/// </summary>
+		private static readonly string[] ClosedMarkers = ["thread closed", "thread resolved", "thread geschlossen", "thread erledigt"];
+
 		public static bool IsSettled(AgentDto a) {
 			var waitSince = a.WaitUtc ?? a.LastEventUtc;
 			if (a.AckUtc is { } ack && (waitSince is null || ack >= waitSince))
+				return true;
+			// Der Agent meldet selbst, dass der Thread geschlossen ist.
+			if (a.AppStatus is { } app && ClosedMarkers.Any(m => app.Contains(m, StringComparison.OrdinalIgnoreCase)))
 				return true;
 			return a.WaitKind is null or "Review" && a.SeenUtc is { } seen && waitSince is { } w && seen > w;
 		}
