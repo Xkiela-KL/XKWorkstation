@@ -64,6 +64,9 @@
                             <span class="fig-badge"><i class="bi bi-question-lg"></i></span>
                         }
                         <span class="fig-name">@a.Label</span>
+                        @if (a.Agent.Topic is not null) {
+                            <span class="fig-where"><i class="bi bi-git"></i> @a.Where</span>
+                        }
                         @if (a.BlocksRestart) {
                             <span class="fig-detail blocking">hält Neustart auf</span>
                         } else if (a.BlocksBuild) {
@@ -102,5 +105,5 @@
         $"z-{a.Zone.ToString().ToLowerInvariant()}{(a.BlocksRestart || a.BlocksBuild ? " blocking" : "")}{(a.Agent.State == "Working" ? " busy" : "")}";
 
     private static string Tooltip(PlacedAgent a) =>
-        $"{a.Agent.Name} – {AgentPlacement.Describe(a.Zone).Title}{(a.Detail is null ? "" : $": {a.Detail}")}{(a.BlocksRestart ? " – hält Editor-Neustart auf" : a.BlocksBuild ? " – hält Build auf" : "")}";
+        $"{a.Label} ({a.Where}) – {AgentPlacement.Describe(a.Zone).Title}{(a.Detail is null ? "" : $": {a.Detail}")}{(a.BlocksRestart ? " – hält Editor-Neustart auf" : a.BlocksBuild ? " – hält Build auf" : "")}";
 }

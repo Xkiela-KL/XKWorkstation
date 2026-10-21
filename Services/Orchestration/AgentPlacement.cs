@@ -8,6 +8,7 @@ namespace XKWorkstation.Services.Orchestration {
 		AgentDto Agent,
 		AgentZone Zone,
 		string Label,
+		string Where,
 		string? Detail,
 		DateTimeOffset? Since,
 		bool BlocksRestart,
@@ -57,7 +58,7 @@ namespace XKWorkstation.Services.Orchestration {
 					_ when freshArea == "Cpp" => AgentZone.Cpp,
 					_ => AgentZone.Other
 				};
-				placed.Add(new PlacedAgent(a, zone, ShortLabel(a, p), DetailFor(zone, a, queued, leases, p),
+				placed.Add(new PlacedAgent(a, zone, a.Topic ?? ShortLabel(a, p), a.WorktreeId ?? "main", DetailFor(zone, a, queued, leases, p),
 					zone is AgentZone.WaitBuild or AgentZone.WaitEditor ? queued.Min(l => (DateTimeOffset?)l.RequestedUtc) : a.ActivityUtc ?? a.LastEventUtc,
 					BlocksRestart: restartWaiting && holdsEditor,
 					BlocksBuild: buildWaiting && holdsBuild));

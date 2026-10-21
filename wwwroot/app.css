@@ -1240,3 +1240,7 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
     .zone { min-height: 120px; padding: 0.6rem; }
     .figure { width: 74px; }
 }
+.figure .fig-where { font-size: 0.64rem; color: var(--text-faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figure { width: 104px; }
+.figure .fig-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
+@media (max-width: 640px) { .figure { width: 88px; } }

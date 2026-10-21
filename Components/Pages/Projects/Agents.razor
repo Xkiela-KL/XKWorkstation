@@ -56,7 +56,7 @@ else {
                             var waiting = p.Leases.Any(l => l.OwnerId.StartsWith(a.Id + "|") && l.State == "Queued");
                             var wt = p.Worktrees.FirstOrDefault(w => w.Id == a.WorktreeId);
                             <tr>
-                                <td><a href="@($"/projects/{p.Id}/agents/{Uri.EscapeDataString(a.Id)}")">@a.Name</a></td>
+                                <td><a href="@($"/projects/{p.Id}/agents/{Uri.EscapeDataString(a.Id)}")">@(a.Topic ?? a.Name)</a></td>
                                 <td>@Fmt.Provider(a.Provider)@(a.Manual ? " · manuell" : "")</td>
                                 <td>@(wt is null ? (a.WorktreeId ?? "–") : $"{(wt.IsMain ? "main" : wt.Id)} ({wt.Branch ?? "detached"})")</td>
                                 <td><span class="badge-x @css"><i class="bi @icon"></i> @text</span></td>
