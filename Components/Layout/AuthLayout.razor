@@ -1,5 +1,13 @@
 @inherits LayoutComponentBase
 
 <div class="auth-shell">
-    @Body
+    <div class="auth-stack">
+        @Body
+
+        @* Installieren schon vor der Anmeldung (Sichtbarkeit steuert js/pwa.js über Klassen auf <html>) *@
+        <div class="auth-install">
+            <button type="button" class="btn-x ghost" data-pwa-install><i class="bi bi-download"></i> App installieren</button>
+            <p data-pwa-ios>Als App nutzen: in Safari auf <i class="bi bi-box-arrow-up" aria-label="Teilen"></i> tippen, dann „Zum Home-Bildschirm“.</p>
+        </div>
+    </div>
 </div>

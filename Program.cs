@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using XKWorkstation.Components;
 using XKWorkstation.Persistence;
 using XKWorkstation.Identity;
+using XKWorkstation.Pwa;
 using XKWorkstation.Services;
 using XKWorkstation.Services.Orchestration;
 
@@ -125,6 +126,7 @@ namespace XKWorkstation {
 
 			// Statische Assets müssen für alle erreichbar bleiben, sonst kann nicht einmal die Login-Seite ihr eigenes CSS/JS laden.
 			app.MapStaticAssets().AllowAnonymous();
+			app.MapPwa();
 			app.MapRazorComponents<App>()
 				.AddInteractiveServerRenderMode();
 

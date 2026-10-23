@@ -925,16 +925,21 @@ input:focus, select:focus {
     margin-bottom: 0.9rem;
 }
 .pw-field { position: relative; display: flex; }
-.pw-field input { flex: 1; padding-right: 2.4rem; }
+.pw-field input { flex: 1; padding-right: 2.9rem; }
 .pw-toggle {
     position: absolute;
-    right: 0.4rem;
+    right: 0.15rem;
     top: 50%;
     transform: translateY(-50%);
     background: transparent;
     border: none;
     color: var(--text-dim);
     cursor: pointer;
+    /* Tippfläche ≥ 40 px fürs Handy */
+    display: grid;
+    place-items: center;
+    min-width: 40px;
+    min-height: 40px;
     padding: 0.3rem;
 }
 .pw-toggle:hover { color: var(--text); }

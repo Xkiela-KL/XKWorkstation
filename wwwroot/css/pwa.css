@@ -1,0 +1,101 @@
+/* ═══════════════════════════════════════════════════════════════════
+   PWA: Installieren/Update-Banner, Install-Button, Safe Areas, installierte App
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Marker für die Selbstheilung in js/pwa.js: fehlt er, kam das CSS nicht an. */
+:root { --xk-css: 1; }
+
+/* ── Install-Button (Topbar, Login) & iOS-Hinweis ──────────────── */
+[data-pwa-install], [data-pwa-ios] { display: none !important; }
+html.pwa-can-install [data-pwa-install] { display: inline-flex !important; }
+html.pwa-ios [data-pwa-ios] { display: block !important; }
+
+.auth-stack { width: 100%; max-width: 380px; }
+.auth-install { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; margin-top: 1rem; text-align: center; color: var(--text-dim); font-size: 0.85rem; }
+.auth-install p { margin: 0; max-width: 340px; }
+
+/* ── Banner unten (Installieren / iOS-Hinweis / neue Version) ──── */
+.pwa-banner {
+    position: fixed;
+    z-index: 900; /* über Topbar (100) und Inhalt, unter Dialogen und Fehlerleiste (1000) */
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    width: min(560px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.75rem 0.7rem 0.85rem;
+    border-radius: var(--radius-sm, 12px);
+    background: rgba(15, 19, 32, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--shadow, 0 18px 50px rgba(0, 0, 0, 0.45));
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: var(--text, #e8eaf2);
+    font-size: 0.88rem;
+    line-height: 1.35;
+    animation: pwa-rise 0.35s ease;
+}
+.pwa-banner > span { flex: 1 1 auto; min-width: 0; }
+.pwa-banner .btn-x { flex: none; min-height: 40px; white-space: nowrap; }
+.pwa-banner .btn-x.icon-only { min-width: 40px; justify-content: center; }
+.pwa-banner-icon { width: 36px; height: 36px; flex: none; border-radius: 9px; }
+.pwa-banner-glyph { flex: none; font-size: 1.4rem; color: var(--accent-2, #22d3ee); }
+@keyframes pwa-rise { from { opacity: 0; transform: translate(-50%, 12px); } }
+
+/* Schmale Handys: Text über die volle Breite, Buttons darunter rechts. */
+@media (max-width: 420px) {
+    .pwa-banner { flex-wrap: wrap; row-gap: 0.55rem; }
+    .pwa-banner > span { flex-basis: calc(100% - 36px - 0.75rem); }
+    .pwa-banner .btn-x.primary { margin-left: auto; }
+    /* iOS-Hinweis hat nur den Schließen-Button: der bleibt rechts neben dem Text. */
+    .pwa-banner[data-kind="ios"] { flex-wrap: nowrap; }
+    .pwa-banner[data-kind="ios"] > span { flex-basis: auto; }
+}
+
+/* Offenes Banner: unten Platz schaffen, damit es nie die letzten Bedienelemente verdeckt. */
+html.pwa-banner-open body { padding-bottom: calc(var(--pwa-banner-h, 64px) + 24px + env(safe-area-inset-bottom)); }
+/* Toasts (unten rechts) über das Banner schieben. */
+html.pwa-banner-open .toast-container.bottom-0 { bottom: calc(var(--pwa-banner-h, 64px) + 24px) !important; }
+
+/* ── Safe Areas (Notch, Dynamic Island, Querformat) ────────────── */
+/* env() ist in normalen Browsern 0, das greift also nur, wo die Hardware es braucht (viewport-fit=cover). */
+.topbar {
+    padding-top: calc(0.85rem + env(safe-area-inset-top));
+    padding-left: max(1.6rem, env(safe-area-inset-left));
+    padding-right: max(1.6rem, env(safe-area-inset-right));
+}
+.page-main {
+    padding-left: max(1.6rem, env(safe-area-inset-left));
+    padding-right: max(1.6rem, env(safe-area-inset-right));
+    padding-bottom: calc(3rem + env(safe-area-inset-bottom));
+}
+.auth-shell {
+    padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+}
+@media (max-width: 760px) {
+    .page-main {
+        padding-left: max(0.9rem, env(safe-area-inset-left));
+        padding-right: max(0.9rem, env(safe-area-inset-right));
+        padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+    }
+}
+@media (max-width: 640px) {
+    .topbar {
+        padding-top: calc(0.7rem + env(safe-area-inset-top));
+        padding-left: max(0.9rem, env(safe-area-inset-left));
+        padding-right: max(0.9rem, env(safe-area-inset-right));
+    }
+}
+
+/* ── Installierte App ──────────────────────────────────────────── */
+@media (display-mode: standalone) {
+    /* Ohne Browserleiste: kein Überscrollen über die Ränder hinaus, keine versehentliche Textauswahl auf Bedienelementen. */
+    html, body { overscroll-behavior-y: none; }
+    .btn-x, .topnav a, .status-pill, .brand { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pwa-banner { animation: none; }
+}

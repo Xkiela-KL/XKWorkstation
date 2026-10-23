@@ -31,6 +31,11 @@
             <span>@StatusText</span>
         </div>
 
+        @* Nur sichtbar, wenn der Browser die Installation anbietet (js/pwa.js) *@
+        <button type="button" class="btn-x ghost icon-only" data-pwa-install title="App installieren" aria-label="App installieren">
+            <i class="bi bi-download"></i>
+        </button>
+
         <LogoutForm />
     </header>
 
