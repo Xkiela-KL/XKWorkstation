@@ -66,7 +66,7 @@
                     break;
             }
         </div>
-        <p class="hint-sm">Scharf seit @Fmt.Rel(s.ArmedAt) von @s.ArmedBy · einmalig, schaltet sich danach ab · ungespeicherte Editor-Pakete oder Sperren halten die Aktion zurück.</p>
+        <p class="hint-sm">Scharf seit @Fmt.Rel(s.ArmedAt) von @s.ArmedBy · einmalig, schaltet sich danach ab · @(s.Action == PowerAction.Hibernate ? "Der Ruhezustand erhält offene Programme und ungespeicherte Editor-Inhalte. Laufende Arbeit oder Sperren halten die Aktion zurück." : "Ungespeicherte Editor-Pakete oder Sperren halten die Aktion zurück.")</p>
         <AuthorizeView Roles="Administrator">
             <Authorized>
                 <button class="btn-x ghost" @onclick="DisarmAsync"><i class="bi bi-x-lg"></i> Abschalten</button>

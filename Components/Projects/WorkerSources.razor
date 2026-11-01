@@ -1,0 +1,27 @@
+@using XKWorkstation.Services.Codex
+@inject WorkerInventory Inventory
+@implements IDisposable
+
+<section class="card-x" style="margin-bottom:1.25rem" aria-label="Worker-Quellen">
+    <div class="card-head">
+        <h2><i class="bi bi-pc-display"></i> Worker &amp; Sitzungen</h2>
+        <a href="/projects/workers">Alle Projekte und Quellen ansehen →</a>
+    </div>
+    <p>Anbieter und Ausführungsort getrennt: Codex auf Pi/Windows sowie beobachtete Claude-Agenten auf Windows.</p>
+    <div class="proj-grid">
+        @foreach (var source in Inventory.Sources()) {
+            <div>
+                <strong>@source.Host · @source.Name</strong>
+                <p>@source.Status<br />@source.Count Einträge · @Fmt.Rel(source.LastSuccess)</p>
+                @if (source.Truncated) { <p>Quelle begrenzt: weitere historische Sitzungen nicht geladen.</p> }
+            </div>
+        }
+    </div>
+    <small>Eine Verlaufssitzung ist kein laufender Worker. Sichtbarkeit bedeutet noch keine Chat-Steuerung oder gegenseitige Nachrichtenübermittlung.</small>
+</section>
+
+@code {
+    protected override void OnInitialized() => Inventory.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Inventory.Changed -= Refresh;
+}

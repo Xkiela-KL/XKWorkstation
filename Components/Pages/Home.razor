@@ -431,7 +431,7 @@
             PowerAction.Shutdown => "Die Workstation wird sofort heruntergefahren. Nicht gespeicherte Daten gehen verloren.",
             PowerAction.Restart => "Die Workstation wird sofort neu gestartet. Nicht gespeicherte Daten gehen verloren.",
             PowerAction.Sleep => "Die Workstation wird in den Ruhemodus versetzt. Laufende Prozesse und Verbindungen werden unterbrochen.",
-            PowerAction.Hibernate => "Die Workstation wird in den Ruhezustand versetzt. Laufende Prozesse und Verbindungen werden unterbrochen.",
+            PowerAction.Hibernate => "Die Workstation wird in den Ruhezustand versetzt. Offene Programme und ungespeicherte Inhalte bleiben erhalten; Netzwerkverbindungen werden unterbrochen.",
             _ => null
         };
         if (confirmText is not null) {

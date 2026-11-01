@@ -108,6 +108,9 @@ namespace XKWorkstation.Models.Orchestration {
 		public bool Observation { get; set; }
 		public bool Coordination { get; set; }
 		public bool AutonomousResume { get; set; }
+		public bool ThreadRead { get; set; }
+		public bool EditorStart { get; set; }
+		public List<string> PlanProviders { get; set; } = [];
 	}
 
 	public sealed class WorktreeDto {

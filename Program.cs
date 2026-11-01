@@ -11,6 +11,7 @@ using XKWorkstation.Identity;
 using XKWorkstation.Pwa;
 using XKWorkstation.Services;
 using XKWorkstation.Services.Orchestration;
+using XKWorkstation.Services.Codex;
 
 namespace XKWorkstation {
 	public class Program {
@@ -50,7 +51,7 @@ namespace XKWorkstation {
 					options.Password.RequiredLength = 8;
 					options.Password.RequireNonAlphanumeric = false;
 					options.Password.RequireUppercase = true;
-					options.Password.RequireLowercase = false;
+					options.Password.RequireLowercase = true;
 					options.Password.RequireDigit = true;
 					options.Password.RequiredUniqueChars = 4;
 					options.Lockout.MaxFailedAccessAttempts = 5;
@@ -94,10 +95,15 @@ namespace XKWorkstation {
 			builder.Services.AddSingleton<PowerControlService>();
 			builder.Services.AddSingleton<ClaudeRcService>();
 			builder.Services.AddSingleton<PortfolioStatsService>();
+			builder.Services.AddSingleton<StoriesStatsService>();
 			builder.Services.AddSingleton<SleepTimerService>();
 			builder.Services.AddSingleton<StatusMonitorService>();
 			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
 			builder.Services.AddOrchestration(builder.Configuration);
+			builder.Services.AddSingleton<ICodexBackend, CodexBackend>();
+			builder.Services.AddHostedService<CodexBridgeService>();
+			builder.Services.AddSingleton<WorkerInventory>();
+			builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerInventory>());
 
 			var app = builder.Build();
 

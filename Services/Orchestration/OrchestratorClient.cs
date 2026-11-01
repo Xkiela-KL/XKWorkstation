@@ -45,12 +45,38 @@ namespace XKWorkstation.Services.Orchestration {
 			}
 			Configured = options.Enabled && !string.IsNullOrWhiteSpace(token);
 			_http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
-			_http.Timeout = TimeSpan.FromSeconds(15);
+			// The cold transcript scan may decompress older histories; ordinary API calls retain their 15 s deadline below.
+			_http.Timeout = TimeSpan.FromSeconds(50);
 			if (Configured)
 				_http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 		}
 
 		public Task<HostSnapshot?> GetSnapshotAsync(CancellationToken ct) => GetAsync<HostSnapshot>("api/v1/snapshot", ct);
+
+		public Task<JsonElement?> GetThreadsAsync(string projectId, string? threadId, int offset, int limit, CancellationToken ct) =>
+			GetThreadJsonAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/threads" +
+				(threadId is null ? "" : "/" + Uri.EscapeDataString(threadId)) + $"?offset={offset}&limit={limit}", ct);
+
+		private async Task<JsonElement?> GetThreadJsonAsync(string path, CancellationToken ct) {
+			if (!Configured) return null;
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			timeout.CancelAfter(TimeSpan.FromSeconds(45));
+			try {
+                using var response = await _http.GetAsync(path, timeout.Token);
+                if (response.IsSuccessStatusCode || (int)response.StatusCode is 404 or 422)
+                    {
+                    var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, timeout.Token);
+                    return response.IsSuccessStatusCode || body.TryGetProperty("code", out _) ? body :
+                        JsonSerializer.SerializeToElement(new { code = "not-found-or-project-mismatch" });
+                }
+                return JsonSerializer.SerializeToElement(new { code = "thread-http-" + (int)response.StatusCode });
+            }
+			catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { return null; }
+		}
+
+        public Task<JsonElement?> GetRunsAsync(string projectId, string? runId, CancellationToken ct) =>
+            GetThreadJsonAsync($"api/v1/projects/{Uri.EscapeDataString(projectId)}/runs" +
+                (runId is null ? "" : "/" + Uri.EscapeDataString(runId)), ct);
 
 		public Task<List<EventDto>?> GetActivityAsync(string projectId, int limit, CancellationToken ct) =>
 			GetAsync<List<EventDto>>($"api/v1/projects/{Uri.EscapeDataString(projectId)}/activity?limit={limit}", ct);
@@ -94,6 +120,9 @@ namespace XKWorkstation.Services.Orchestration {
 		public async Task<MaintenanceCheckDto?> CheckMaintenanceAsync(string action, bool reserve, ActorDto actor, CancellationToken ct) {
 			if (!Configured)
 				return null;
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			timeout.CancelAfter(TimeSpan.FromSeconds(15));
+			ct = timeout.Token;
 			try {
 				using var res = await _http.PostAsJsonAsync("api/v1/host/maintenance-check", new { action, reserve, actor }, JsonOptions, ct);
 				return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<MaintenanceCheckDto>(JsonOptions, ct) : null;
@@ -109,6 +138,9 @@ namespace XKWorkstation.Services.Orchestration {
 		private async Task<T?> GetAsync<T>(string path, CancellationToken ct) where T : class {
 			if (!Configured)
 				return null;
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			timeout.CancelAfter(TimeSpan.FromSeconds(15));
+			ct = timeout.Token;
 			try {
 				return await _http.GetFromJsonAsync<T>(path, JsonOptions, ct);
 			} catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) {
@@ -120,9 +152,10 @@ namespace XKWorkstation.Services.Orchestration {
 		private async Task<OrchestratorReply> PostAsync(string path, object body) {
 			if (!Configured)
 				return new OrchestratorReply(false, 0, "Orchestrator ist nicht eingerichtet.");
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 			try {
-				using var res = await _http.PostAsJsonAsync(path, body, JsonOptions);
-				var text = await res.Content.ReadAsStringAsync();
+				using var res = await _http.PostAsJsonAsync(path, body, JsonOptions, timeout.Token);
+				var text = await res.Content.ReadAsStringAsync(timeout.Token);
 				string? message = null, jobId = null;
 				try {
 					using var doc = JsonDocument.Parse(text);

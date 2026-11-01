@@ -1,0 +1,193 @@
+@page "/admin/stories"
+@attribute [Authorize(Roles = "Administrator")]
+@using System.Globalization
+@inject StoriesStatsService StoriesStats
+
+<PageTitle>XKStories-Statistik – XK Workstation</PageTitle>
+
+<div class="dashboard">
+
+    <section class="card-x span-12 settings-head">
+        <div>
+            <h1><i class="bi bi-film"></i> XKStories-Statistik</h1>
+            <p class="hint">
+                <i class="bi bi-info-circle"></i>
+                Besucherzahlen von stories.xkiela.dev. Die Daten werden nur auf Knopfdruck gelesen, es gibt keine automatische Aktualisierung.
+            </p>
+        </div>
+        <div class="settings-actions">
+            <button class="btn-x primary" @onclick="FetchAsync" disabled="@_busy">
+                <i class="bi bi-arrow-repeat @(_busy ? "spin" : null)"></i> Daten abrufen
+            </button>
+        </div>
+    </section>
+
+    @if (_error is not null) {
+        <section class="card-x span-12">
+            <p class="auth-error"><i class="bi bi-exclamation-triangle-fill"></i> @_error</p>
+        </section>
+    }
+
+    @if (_report is null) {
+        @if (_error is null) {
+            <section class="card-x span-12">
+                <p class="empty"><i class="bi bi-cloud-download"></i> Noch keine Daten abgerufen. Klicke auf „Daten abrufen“.</p>
+            </section>
+        }
+    }
+    else {
+        var newest = _report.Days.FirstOrDefault();
+
+        <section class="card-x span-12">
+            <div class="card-head">
+                <h2><i class="bi bi-graph-up"></i> Überblick</h2>
+                <span class="card-sub">
+                    Abgerufen @_report.FetchedAt.ToString("dd.MM.yyyy HH:mm:ss")
+                    @if (_report.PreviousFetchedAt is { } prevAt) {
+                        <span> · verglichen mit @prevAt.ToString("dd.MM.yyyy HH:mm")</span>
+                    }
+                </span>
+            </div>
+
+            <div class="stat-row">
+                <div class="stat @(_report.PageViewsDelta > 0 ? "stat-new" : null)">
+                    <span class="stat-label">Seitenaufrufe gesamt</span>
+                    <span class="stat-value">@_report.PageViews.ToString("N0")</span>
+                    <span class="stat-foot">@DeltaText(_report.PageViewsDelta)</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Erfasste Tage</span>
+                    <span class="stat-value">@_report.Days.Count</span>
+                    <span class="stat-foot">@(newest is null ? "–" : $"seit {FormatDate(_report.Days[^1].Date)}")</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Datei zuletzt geschrieben</span>
+                    <span class="stat-value stat-value-sm">@(_report.FileUpdatedUtc?.ToLocalTime().ToString("HH:mm:ss") ?? "–")</span>
+                    <span class="stat-foot">@(_report.FileUpdatedUtc?.ToLocalTime().ToString("dd.MM.yyyy") ?? "noch nie")</span>
+                </div>
+            </div>
+
+            <p class="hint">
+                <i class="bi bi-clock"></i>
+                @if (_report.PreviousFetchedAt is null) {
+                    <span>Erster Abruf. Ab dem nächsten Abruf wird markiert, was seitdem dazugekommen ist.</span>
+                }
+                else {
+                    <span>XKStories schreibt neue Zählungen etwa jede Minute in die Datei. Ganz frische Aufrufe erscheinen daher erst mit kurzer Verzögerung.</span>
+                }
+            </p>
+        </section>
+
+        @if (newest is null) {
+            <section class="card-x span-12">
+                <p class="empty"><i class="bi bi-inbox"></i> Noch keine Besuche erfasst.</p>
+            </section>
+        }
+        else {
+            <section class="card-x span-5 newest-day">
+                <div class="card-head">
+                    <h2><i class="bi bi-star-fill"></i> Neuester Tag</h2>
+                    <span class="card-sub">@FormatDate(newest.Date) (UTC)</span>
+                </div>
+
+                <div class="stat-row">
+                    <div class="stat @(newest.PageViewsDelta > 0 ? "stat-new" : null)">
+                        <span class="stat-label">Aufrufe</span>
+                        <span class="stat-value">@newest.PageViews.ToString("N0")</span>
+                        <span class="stat-foot">@DeltaText(newest.PageViewsDelta)</span>
+                    </div>
+                </div>
+
+                @if (newest.Paths.Count == 0) {
+                    <p class="empty"><i class="bi bi-signpost"></i> Keine Seitenaufrufe an diesem Tag.</p>
+                }
+                else {
+                    <ul class="path-list">
+                        @foreach (var path in newest.Paths) {
+                            <li class="@(path.Delta > 0 ? "is-new" : null)">
+                                <span class="path-name">@path.Path</span>
+                                @if (path.Delta > 0) {
+                                    <span class="new-badge">+@path.Delta</span>
+                                }
+                                <span class="path-count">@path.Count.ToString("N0")</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="card-x span-7">
+                <div class="card-head">
+                    <h2><i class="bi bi-calendar3"></i> Verlauf</h2>
+                    <span class="card-sub">Neueste zuerst · Tage in UTC</span>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="user-table visits-table">
+                        <thead>
+                            <tr>
+                                <th>Datum</th>
+                                <th class="num">Aufrufe</th>
+                                <th>Seiten</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var day in _report.Days) {
+                                <tr class="@(day.HasNews ? "is-new" : null) @(day == newest ? "is-newest" : null)">
+                                    <td>
+                                        @FormatDate(day.Date)
+                                        @if (day.HasNews) {
+                                            <span class="new-badge">neu</span>
+                                        }
+                                    </td>
+                                    <td class="num">
+                                        @day.PageViews.ToString("N0")
+                                        @if (day.PageViewsDelta > 0) {
+                                            <span class="delta">+@day.PageViewsDelta</span>
+                                        }
+                                    </td>
+                                    <td class="path-chips">
+                                        @foreach (var path in day.Paths.Take(3)) {
+                                            <span class="chip @(path.Delta > 0 ? "chip-new" : null)">@path.Path · @path.Count</span>
+                                        }
+                                        @if (day.Paths.Count > 3) {
+                                            <span class="chip muted">+@(day.Paths.Count - 3)</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo German = new("de-DE");
+
+    private PortfolioReport? _report;
+    private string? _error;
+    private bool _busy;
+
+    private async Task FetchAsync() {
+        _busy = true;
+        try {
+            var (report, error) = await StoriesStats.Source.FetchAsync();
+            _error = error;
+            if (report is not null)
+                _report = report;
+        }
+        finally {
+            _busy = false;
+        }
+    }
+
+    private static string FormatDate(DateOnly date) => date.ToString("ddd, dd.MM.yyyy", German);
+
+    private string DeltaText(long delta) =>
+        _report?.PreviousFetchedAt is null ? "–"
+        : delta > 0 ? $"+{delta:N0} seit letztem Abruf"
+        : "keine Änderung";
+}

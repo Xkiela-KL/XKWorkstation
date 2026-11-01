@@ -20,10 +20,16 @@ namespace XKWorkstation.Services {
 		private readonly SemaphoreSlim _lock = new(1, 1);
 		private readonly ILogger<PortfolioStatsService> _logger;
 
-		public PortfolioStatsService(IConfiguration config, SettingsService settings, ILogger<PortfolioStatsService> logger) {
+		public PortfolioStatsService(IConfiguration config, SettingsService settings, ILogger<PortfolioStatsService> logger)
+			: this(config["Portfolio:VisitsPath"] is { Length: > 0 } path ? path : DefaultVisitsPath,
+				Path.Combine(settings.DataDirectory, "portfolio-lastseen.json"), logger) {
+		}
+
+		/// <summary>Für andere Seiten mit demselben Dateiformat (z. B. XKStories, siehe <see cref="StoriesStatsService"/>).</summary>
+		internal PortfolioStatsService(string visitsPath, string lastSeenFile, ILogger<PortfolioStatsService> logger) {
 			_logger = logger;
-			_visitsPath = config["Portfolio:VisitsPath"] is { Length: > 0 } path ? path : DefaultVisitsPath;
-			_lastSeenFile = Path.Combine(settings.DataDirectory, "portfolio-lastseen.json");
+			_visitsPath = visitsPath;
+			_lastSeenFile = lastSeenFile;
 		}
 
 		public string VisitsPath => _visitsPath;
@@ -41,7 +47,7 @@ namespace XKWorkstation.Services {
 						?? new PortfolioVisitStatistics();
 				}
 				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
-					_logger.LogWarning(ex, "Portfolio-Statistik konnte nicht gelesen werden: {Path}", _visitsPath);
+					_logger.LogWarning(ex, "Besucherstatistik konnte nicht gelesen werden: {Path}", _visitsPath);
 					return (null, $"Statistik konnte nicht gelesen werden: {ex.Message}");
 				}
 

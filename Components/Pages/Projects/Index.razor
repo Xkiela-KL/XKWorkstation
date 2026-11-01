@@ -5,6 +5,7 @@
 <PageTitle>Projects</PageTitle>
 
 <ProjectHeader />
+<WorkerSources />
 <StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
 <RemoteApprovalsCard Class="idle-top" ShowToggle="true" />
 <IdleWatchCard Class="idle-top" />
@@ -22,7 +23,7 @@
         <a class="card-x proj-card" href="@($"/projects/{p.Id}/overview")">
             <div class="card-head">
                 <h2><i class="bi @(p.IsUnreal ? "bi-controller" : "bi-terminal")"></i> @p.Name</h2>
-                <span class="card-sub">@(p.IsUnreal ? "Unreal-Projekt" : "Claude-Projekt")</span>
+                <span class="card-sub">Windows · @(p.IsUnreal ? "Unreal-Projekt" : "Registriertes Projekt")</span>
             </div>
             <dl class="kv">
                 <dt>Branch</dt><dd><code>@(p.Branch ?? "–")</code> · <code>@Fmt.Short(p.Head)</code></dd>

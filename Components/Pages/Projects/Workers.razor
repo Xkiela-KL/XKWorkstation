@@ -1,0 +1,58 @@
+@page "/projects/workers"
+@attribute [Authorize]
+@inherits ProjectPageBase
+@using XKWorkstation.Services.Codex
+@inject WorkerInventory Inventory
+
+<PageTitle>Projects · Worker &amp; Sitzungen</PageTitle>
+<ProjectHeader Section="Worker &amp; Sitzungen" />
+<WorkerSources />
+<section class="card-x">
+    <h2>Projektübergreifende Übersicht</h2>
+    <p>Codex-Arbeitsordner werden aus gespeicherten Sitzungsmetadaten gelesen. Registrierte Windows-Projekte führen zur bestehenden Agents-Ansicht. Claude-Einträge stammen aus der vorhandenen Beobachtung; nicht angebundene Chats werden nicht erfunden.</p>
+    <div class="worker-filters">
+        <label>Ausführungsort <select @bind="_host" @bind:after="ResetPage"><option value="">Alle</option><option>Raspberry Pi</option><option>Windows</option></select></label>
+        <label>Anbieter <select @bind="_provider" @bind:after="ResetPage"><option value="">Alle</option><option>Codex</option><option>Claude</option></select></label>
+        <label>Projekt oder Sitzung <input @bind="_search" @bind:event="oninput" @bind:after="ResetPage" placeholder="Suchen …" /></label>
+    </div>
+    @{ var filtered = Filtered(); var pages = Math.Max(1, (filtered.Count + 49) / 50); var page = Math.Min(_page, pages - 1); }
+    <p>@filtered.Count Einträge · Seite @(page + 1) von @pages</p>
+    <div class="worker-table-wrap">
+        <table class="worker-table">
+            <thead><tr><th>Ort / Anbieter</th><th>Projekt / Arbeitsordner</th><th>Worker / Sitzung</th><th>Status</th><th>Letzte Aktivität</th></tr></thead>
+            <tbody>
+                @foreach (var row in filtered.Skip(page * 50).Take(50)) {
+                    <tr @key="row.Id">
+                        <td>@row.Host<br /><strong>@row.Provider</strong></td>
+                        <td title="@row.ProjectPath">
+                            @if (row.RegisteredProjectId is { } id) { <a href="@($"/projects/{Uri.EscapeDataString(id)}/agents")">@row.Project</a> }
+                            else { @row.Project }
+                        </td>
+                        <td>@row.Name<br /><small>@row.Source</small></td>
+                        <td>@(row.State.StartsWith("Verlauf") ? row.State : Fmt.AgentState(row.State).Text)
+                            @if (row.Stale) { <br /><strong>Quelle veraltet / nicht erreichbar</strong> }
+                        </td>
+                        <td title="@Fmt.Abs(row.LastActivity)">@Fmt.Rel(row.LastActivity)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (filtered.Count == 0) { <p>Keine beobachteten Einträge für diesen Filter.</p> }
+    <div class="worker-paging">
+        <button class="btn-x" disabled="@(page == 0)" @onclick="() => _page = page - 1">Zurück</button>
+        <button class="btn-x" disabled="@(page + 1 >= pages)" @onclick="() => _page = page + 1">Weiter</button>
+    </div>
+</section>
+
+@code {
+    private string _host = "", _provider = "", _search = "";
+    private int _page;
+    private void ResetPage() => _page = 0;
+    private List<WorkerRow> Filtered() => Inventory.Rows().Where(r =>
+        (_host.Length == 0 || r.Host == _host) && (_provider.Length == 0 || r.Provider == _provider) &&
+        (_search.Length == 0 || (r.Name + " " + r.Project + " " + r.ProjectPath).Contains(_search, StringComparison.OrdinalIgnoreCase))).ToList();
+    protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); Inventory.Changed += Refresh; }
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public override void Dispose() { Inventory.Changed -= Refresh; base.Dispose(); }
+}

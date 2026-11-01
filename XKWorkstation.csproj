@@ -11,6 +11,12 @@
 
   <!-- Das Testprojekt liegt unter tests/ und darf nicht in die App kompiliert oder veröffentlicht werden. -->
   <ItemGroup>
+    <Content Include="integrations/codex/xkworkstation_mcp.py" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="integrations/codex/observe_pi.py" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="integrations/codex/probe_threads.py" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="tests/**" />
     <Content Remove="tests/**" />
     <None Remove="tests/**" />

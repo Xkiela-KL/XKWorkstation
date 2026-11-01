@@ -53,6 +53,14 @@ namespace XKWorkstation.Services.Orchestration {
 			Run(user, ProjectAccess.CanMaintain, "Claude starten", $"{projectId}/{worktreeId}",
 				a => _client.SubmitJobAsync(projectId, "ClaudeStart", new { worktreeId }, idempotencyKey, a));
 
+		public Task<OrchestratorReply> RequestEditorStartAsync(ClaimsPrincipal user, string projectId, string reason, string key) =>
+			Run(user, ProjectAccess.CanOperate, "Editor starten", projectId,
+				a => _client.SubmitJobAsync(projectId, "EditorStart", new { reason }, key, a));
+
+		public Task<OrchestratorReply> SubmitPlanAsync(ClaimsPrincipal user, string projectId, string provider, string worktreeId, string plan, string key) =>
+			Run(user, ProjectAccess.CanMaintain, "Arbeitsplan übergeben", $"{projectId}/{worktreeId}: {provider}",
+				a => _client.SubmitJobAsync(projectId, "AgentPlan", new { provider, worktreeId, plan }, key, a));
+
 		public Task<OrchestratorReply> CancelJobAsync(ClaimsPrincipal user, string jobId) =>
 			Run(user, ProjectAccess.CanOperate, "Job abbrechen", jobId, a => _client.CancelJobAsync(jobId, a));
 

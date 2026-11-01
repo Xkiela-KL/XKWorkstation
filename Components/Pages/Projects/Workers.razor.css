@@ -1,0 +1,9 @@
+.worker-filters { display:flex; flex-wrap:wrap; gap:1rem; margin:1rem 0; }
+.worker-filters label { display:flex; flex-direction:column; gap:.4rem; flex:1; min-width:180px; }
+.worker-filters input,.worker-filters select { padding:.65rem; border:1px solid #64748b; border-radius:8px; background:#152033; color:#f1f5f9; }
+.worker-table-wrap { overflow:auto; }
+.worker-table { width:100%; border-collapse:collapse; text-align:left; }
+.worker-table th,.worker-table td { padding:.8rem; border-bottom:1px solid #64748b55; vertical-align:top; }
+.worker-table td { min-width:130px; overflow-wrap:anywhere; }
+.worker-table small { opacity:.8; }
+.worker-paging { display:flex; gap:1rem; margin-top:1rem; }
