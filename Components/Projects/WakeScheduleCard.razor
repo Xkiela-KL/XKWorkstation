@@ -1,0 +1,157 @@
+@* Geplanter Start: Workstation zu einer festen Uhrzeit wecken und danach wieder abschalten, sobald alle Agents fertig sind. *@
+@implements IDisposable
+@inject WakeScheduleService Schedule
+@inject SettingsService Settings
+@inject ToastService Toast
+
+<section class="card-x wake-schedule @(Open.Count > 0 ? "armed" : "") @Class" aria-labelledby="h-wake">
+    <div class="card-head">
+        <h2 id="h-wake"><i class="bi bi-alarm"></i> Geplanter Start</h2>
+        <span class="card-sub">z. B. wenn das Token-Limit wieder frei ist</span>
+    </div>
+
+    @if (Open.Count > 0) {
+        <ul class="wake-list">
+            @foreach (var w in Open) {
+                var item = w;
+                <li class="@(w.State == ScheduledWakeState.Waking ? "waking" : "")">
+                    <div class="wake-main">
+                        <b><i class="bi @(w.State == ScheduledWakeState.Waking ? "bi-broadcast" : "bi-clock")"></i> @Fmt(w.At)</b>
+                        <span class="muted">@(w.State == ScheduledWakeState.Waking ? w.Message : $"danach {WakeScheduleService.Describe(w)}")</span>
+                    </div>
+                    <AuthorizeView Roles="Administrator">
+                        <Authorized>
+                            <button class="btn-x ghost danger" @onclick="() => CancelAsync(item.Id)"><i class="bi bi-x-lg"></i> Abbrechen</button>
+                        </Authorized>
+                    </AuthorizeView>
+                </li>
+            }
+        </ul>
+    }
+
+    <AuthorizeView Roles="Administrator">
+        <Authorized>
+            <div class="idle-form">
+                <label class="idle-grace">Start
+                    <input type="datetime-local" step="60" @bind="_at" />
+                </label>
+                <label class="idle-grace">danach
+                    <select @bind="_then">
+                        <option value="">an lassen</option>
+                        <option value="@PowerAction.Hibernate">Ruhezustand</option>
+                        <option value="@PowerAction.Sleep">Ruhemodus</option>
+                        <option value="@PowerAction.Shutdown">Herunterfahren</option>
+                    </select>
+                </label>
+                @if (_then != "") {
+                    <label class="idle-grace">frühestens nach
+                        <select @bind="_minUptime">
+                            @foreach (var m in UptimeOptions) { <option value="@m">@m Min</option> }
+                        </select>
+                    </label>
+                    <label class="idle-grace">+
+                        <select @bind="_grace">
+                            @foreach (var g in GraceOptions) { <option value="@g">@(g == 0 ? "sofort" : $"{g} Min")</option> }
+                        </select>
+                        Leerlauf
+                    </label>
+                }
+                <button class="btn-x primary" disabled="@(string.IsNullOrWhiteSpace(Settings.Current.MacAddress))" @onclick="AddAsync"><i class="bi bi-plus-lg"></i> Planen</button>
+            </div>
+            @if (string.IsNullOrWhiteSpace(Settings.Current.MacAddress)) {
+                <p class="hint-sm"><i class="bi bi-exclamation-triangle"></i> Keine MAC-Adresse hinterlegt – bitte in den <a href="/einstellungen">Einstellungen</a> eintragen.</p>
+            }
+            <p class="hint-sm">Der Pi weckt die Workstation per Wake-on-LAN. Danach wird die Leerlauf-Automatik scharf geschaltet: sie wartet die Mindestlaufzeit ab und schaltet ab, sobald kein Agent mehr arbeitet. Ruhezustand empfohlen – dann bleibt die Anmeldung und damit der Orchestrator für den nächsten Start erhalten.</p>
+        </Authorized>
+        <NotAuthorized><p class="hint-sm"><i class="bi bi-lock"></i> Planen nur für Administratoren.</p></NotAuthorized>
+    </AuthorizeView>
+
+    @if (Recent.Count > 0) {
+        <ul class="wake-history">
+            @foreach (var w in Recent) {
+                <li class="st-@w.State.ToString().ToLowerInvariant()">
+                    <i class="bi @StateIcon(w.State)"></i>
+                    <span>@Fmt(w.At) – @StateText(w.State)@(string.IsNullOrEmpty(w.Message) ? "" : $": {w.Message}")</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private static readonly int[] GraceOptions = [0, 2, 5, 10, 15, 30];
+    private static readonly int[] UptimeOptions = [5, 15, 30, 60, 120];
+
+    [Parameter] public string? Class { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private DateTime _at = NextFour();
+    private string _then = PowerAction.Hibernate.ToString();
+    private int _grace = 5;
+    private int _minUptime = 15;
+    private Timer? _tick;
+
+    private List<ScheduledWake> Open => Schedule.Items.Where(i => i.IsOpen).ToList();
+    private List<ScheduledWake> Recent => Schedule.Items.Where(i => !i.IsOpen).Take(3).ToList();
+
+    private static DateTime NextFour() {
+        var now = DateTime.Now;
+        var four = now.Date.AddHours(4);
+        return four > now.AddMinutes(1) ? four : four.AddDays(1);
+    }
+
+    private static string Fmt(DateTimeOffset at) {
+        var local = at.ToLocalTime().DateTime;
+        var day = local.Date == DateTime.Today ? "heute" : local.Date == DateTime.Today.AddDays(1) ? "morgen" : local.ToString("ddd dd.MM.");
+        return $"{day} {local:HH:mm} Uhr";
+    }
+
+    private static string StateText(ScheduledWakeState s) => s switch {
+        ScheduledWakeState.Done => "gestartet",
+        ScheduledWakeState.Failed => "fehlgeschlagen",
+        ScheduledWakeState.Missed => "verpasst",
+        ScheduledWakeState.Cancelled => "abgebrochen",
+        _ => s.ToString()
+    };
+
+    private static string StateIcon(ScheduledWakeState s) => s switch {
+        ScheduledWakeState.Done => "bi-check-circle",
+        ScheduledWakeState.Cancelled => "bi-x-circle",
+        _ => "bi-exclamation-triangle"
+    };
+
+    protected override void OnInitialized() {
+        Schedule.Changed += OnChanged;
+        _tick = new Timer(_ => OnChanged(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task AddAsync() {
+        var user = (await AuthStateTask).User;
+        if (!user.IsInRole("Administrator")) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = "Keine Berechtigung." });
+            return;
+        }
+        PowerAction? then = Enum.TryParse<PowerAction>(_then, out var a) ? a : null;
+        try {
+            var at = new DateTimeOffset(DateTime.SpecifyKind(_at, DateTimeKind.Unspecified), TimeZoneInfo.Local.GetUtcOffset(_at));
+            var w = Schedule.Add(at, then, _grace, _minUptime, user.Identity?.Name ?? "unbekannt", DateTimeOffset.Now);
+            Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = $"Start geplant: {Fmt(w.At)}." });
+        } catch (ArgumentException ex) {
+            Toast.Notify(new ToastMessage { Type = ToastType.Warning, Message = ex.Message });
+        }
+    }
+
+    private async Task CancelAsync(Guid id) {
+        var user = (await AuthStateTask).User;
+        if (!user.IsInRole("Administrator"))
+            return;
+        Schedule.Cancel(id, user.Identity?.Name ?? "unbekannt");
+    }
+
+    public void Dispose() {
+        Schedule.Changed -= OnChanged;
+        _tick?.Dispose();
+    }
+}

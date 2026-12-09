@@ -1374,3 +1374,17 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 .idle-status.st-busy > i { color: var(--accent-2); }
 .idle-status.st-blocked { border-color: rgba(251, 191, 36, 0.5); } .idle-status.st-blocked > i { color: var(--warn); }
 .idle-busy { margin: 0.3rem 0 0; padding-left: 1rem; font-size: 0.82rem; color: var(--text-dim); }
+
+/* Geplanter Start */
+.wake-schedule.armed { border-color: rgba(129, 140, 248, 0.5); box-shadow: 0 0 0 1px rgba(129,140,248,0.2); }
+.wake-schedule.idle-top { margin-bottom: 1.25rem; }
+.wake-schedule input[type="datetime-local"] { background: rgba(255,255,255,0.05); border: 1px solid var(--card-border); color: var(--text); border-radius: 10px; padding: 0.35rem 0.55rem; color-scheme: dark; }
+.wake-list { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.wake-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 10px; background: rgba(129,140,248,0.08); border: 1px solid rgba(129,140,248,0.3); }
+.wake-list li.waking { border-color: rgba(52, 211, 153, 0.5); }
+.wake-main { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1 1 260px; }
+.wake-main .muted { font-size: 0.85rem; }
+.wake-history { list-style: none; margin: 0.6rem 0 0; padding: 0; font-size: 0.82rem; color: var(--text-dim); display: flex; flex-direction: column; gap: 0.25rem; }
+.wake-history li { display: flex; gap: 0.45rem; align-items: baseline; }
+.wake-history .st-done i { color: var(--ok); }
+.wake-history .st-failed i, .wake-history .st-missed i { color: var(--warn); }

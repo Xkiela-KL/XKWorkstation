@@ -100,6 +100,8 @@ namespace XKWorkstation {
 			builder.Services.AddSingleton<StatusMonitorService>();
 			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
 			builder.Services.AddOrchestration(builder.Configuration);
+builder.Services.AddSingleton<WakeScheduleService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WakeScheduleService>());
 			builder.Services.AddSingleton<ICodexBackend, CodexBackend>();
 			builder.Services.AddHostedService<CodexBridgeService>();
 			builder.Services.AddSingleton<WorkerInventory>();

@@ -9,11 +9,19 @@ namespace XKWorkstation.Services.Orchestration {
 		public int GraceMinutes { get; set; } = 5;
 		public string? ArmedBy { get; set; }
 		public DateTimeOffset? ArmedAt { get; set; }
+		/// <summary>Frühestens ab hier zählen (z. B. Mindestlaufzeit nach einem geplanten Start).</summary>
+		public DateTimeOffset? NotBefore { get; set; }
+		/// <summary>
+		/// Ist der Orchestrator dauerhaft nicht erreichbar (nach einem Kaltstart ohne Anmeldung läuft er nicht),
+		/// darf die Aktion trotzdem versucht werden – die Sicherheitsprüfung lässt sie nur durch, wenn niemand
+		/// angemeldet ist und damit keine Agentenarbeit laufen kann.
+		/// </summary>
+		public bool AllowWithoutOrchestrator { get; set; }
 	}
 
 	public sealed record IdleBusyItem(string Project, string What);
 
-	public enum IdleStatus { Off, Unknown, Busy, Counting, Firing, Blocked }
+	public enum IdleStatus { Off, Unknown, Busy, Counting, Firing, Blocked, Holding }
 
 	/// <summary>
 	/// Leerlauf-Automatik (global über alle Projekte): sobald kein Agent mehr arbeitet und keine Jobs laufen –
@@ -22,6 +30,8 @@ namespace XKWorkstation.Services.Orchestration {
 	/// </summary>
 	public sealed class IdleWatchService : BackgroundService {
 		private static readonly TimeSpan Tick = TimeSpan.FromSeconds(10);
+		private static readonly TimeSpan UnknownFallbackAfter = TimeSpan.FromMinutes(10);
+		private static readonly TimeSpan UnknownRetryInterval = TimeSpan.FromMinutes(10);
 
 		private readonly OrchestratorProjection _projection;
 		private readonly PowerControlService _power;
@@ -32,6 +42,8 @@ namespace XKWorkstation.Services.Orchestration {
 		private IdleWatchState _state;
 
 		public DateTimeOffset? IdleSince { get; private set; }
+		public DateTimeOffset? UnknownSince { get; private set; }
+		private DateTimeOffset? _unknownRetryAfter;
 		public IdleStatus Status { get; private set; } = IdleStatus.Off;
 		public IReadOnlyList<IdleBusyItem> Busy { get; private set; } = [];
 		public string? LastMessage { get; private set; }
@@ -51,17 +63,28 @@ namespace XKWorkstation.Services.Orchestration {
 		}
 
 		public IdleWatchState Current {
-			get { lock (_lock) return new IdleWatchState { Armed = _state.Armed, Action = _state.Action, GraceMinutes = _state.GraceMinutes, ArmedBy = _state.ArmedBy, ArmedAt = _state.ArmedAt }; }
+			get {
+				lock (_lock)
+					return new IdleWatchState {
+						Armed = _state.Armed, Action = _state.Action, GraceMinutes = _state.GraceMinutes, ArmedBy = _state.ArmedBy, ArmedAt = _state.ArmedAt,
+						NotBefore = _state.NotBefore, AllowWithoutOrchestrator = _state.AllowWithoutOrchestrator
+					};
+			}
 		}
 
 		public DateTimeOffset? FiresAt => _state.Armed && IdleSince is { } s ? s + TimeSpan.FromMinutes(_state.GraceMinutes) : null;
 
-		public void Arm(PowerAction action, int graceMinutes, string by) {
+		public void Arm(PowerAction action, int graceMinutes, string by, DateTimeOffset? notBefore = null, bool allowWithoutOrchestrator = false) {
 			if (action is not (PowerAction.Sleep or PowerAction.Hibernate or PowerAction.Shutdown))
 				throw new ArgumentOutOfRangeException(nameof(action));
 			lock (_lock) {
-				_state = new IdleWatchState { Armed = true, Action = action, GraceMinutes = Math.Clamp(graceMinutes, 0, 120), ArmedBy = by, ArmedAt = DateTimeOffset.UtcNow };
+				_state = new IdleWatchState {
+					Armed = true, Action = action, GraceMinutes = Math.Clamp(graceMinutes, 0, 120), ArmedBy = by, ArmedAt = DateTimeOffset.UtcNow,
+					NotBefore = notBefore, AllowWithoutOrchestrator = allowWithoutOrchestrator
+				};
 				IdleSince = null;
+				UnknownSince = null;
+				_unknownRetryAfter = null;
 				Status = IdleStatus.Unknown;
 				Save();
 			}
@@ -76,6 +99,7 @@ namespace XKWorkstation.Services.Orchestration {
 					return;
 				_state.Armed = false;
 				IdleSince = null;
+				UnknownSince = null;
 				Status = IdleStatus.Off;
 				Save();
 			}
@@ -110,18 +134,25 @@ namespace XKWorkstation.Services.Orchestration {
 
 		/// <summary>Bewertet den Zustand; feuert, wenn der Leerlauf lange genug stabil ist.</summary>
 		public async Task EvaluateAndFireAsync(DateTimeOffset now) {
-			if (!Evaluate(now))
+			var fire = Evaluate(now);
+			var fallback = !fire && ShouldTryWithoutOrchestrator(now);
+			if (!fire && !fallback)
 				return;
 			var action = _state.Action;
 			Status = IdleStatus.Firing;
 			Changed?.Invoke();
-			_log.Add("Leerlauf-Automatik löst aus", $"Alle Agents warten seit {_state.GraceMinutes} Min – {PowerControlService.DisplayName(action)}", isSystem: true);
+			if (fallback) {
+				_unknownRetryAfter = now + UnknownRetryInterval;
+				_log.Add("Leerlauf-Automatik versucht es ohne Orchestrator", $"Seit {(int)(now - UnknownSince!.Value).TotalMinutes} Min kein Orchestrator – {PowerControlService.DisplayName(action)}, falls niemand angemeldet ist", isSystem: true);
+			} else {
+				_log.Add("Leerlauf-Automatik löst aus", $"Alle Agents warten seit {_state.GraceMinutes} Min – {PowerControlService.DisplayName(action)}", isSystem: true);
+			}
 			var (outcome, message) = await _power.ExecuteAsync(action, "Leerlauf-Automatik");
 			if (outcome == ActionOutcome.Blocked) {
 				// Sicherheitsprüfung meldet noch etwas (z. B. ungespeicherte Pakete): weiter beobachten, nicht erzwingen.
 				lock (_lock) {
 					IdleSince = null;
-					Status = IdleStatus.Blocked;
+					Status = fallback ? IdleStatus.Unknown : IdleStatus.Blocked;
 					LastMessage = message;
 				}
 			} else {
@@ -129,6 +160,15 @@ namespace XKWorkstation.Services.Orchestration {
 				Disarm("system", $"ausgelöst: {PowerControlService.DisplayName(action)} ({outcome})");
 			}
 			Changed?.Invoke();
+		}
+
+		/// <summary>Orchestrator dauerhaft weg, aber laut Einstellung trotzdem versuchen (Sicherheitsprüfung entscheidet).</summary>
+		public bool ShouldTryWithoutOrchestrator(DateTimeOffset now) {
+			lock (_lock) {
+				return _state.Armed && _state.AllowWithoutOrchestrator && Status == IdleStatus.Unknown
+					&& UnknownSince is { } since && now - since >= UnknownFallbackAfter
+					&& (_unknownRetryAfter is not { } retry || now >= retry);
+			}
 		}
 
 		/// <summary>Aktualisiert Status/Leerlaufbeginn. True, wenn jetzt ausgelöst werden soll.</summary>
@@ -150,16 +190,24 @@ namespace XKWorkstation.Services.Orchestration {
 				}
 				var busy = _projection.IsConnected ? FindBusy(_projection.Latest) : null;
 				var before = (Status, IdleSince);
-				if (busy is null) {
+				if (_state.NotBefore is { } notBefore && now < notBefore) {
+					Status = IdleStatus.Holding;
+					IdleSince = null;
+					UnknownSince = null;
+					Busy = busy ?? [];
+				} else if (busy is null) {
 					Status = IdleStatus.Unknown;
 					IdleSince = null;
+					UnknownSince ??= now;
 					Busy = [];
 				} else if (busy.Count > 0) {
+					UnknownSince = null;
 					Status = IdleStatus.Busy;
 					IdleSince = null;
 					Busy = busy;
 				} else {
 					Busy = [];
+					UnknownSince = null;
 					IdleSince ??= now;
 					Status = IdleStatus.Counting;
 				}

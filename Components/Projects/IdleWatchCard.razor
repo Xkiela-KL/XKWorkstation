@@ -56,13 +56,17 @@
                     <i class="bi bi-sign-stop"></i>
                     <div><b>Zurückgehalten von der Sicherheitsprüfung.</b> <span>@Idle.LastMessage – es wird weiter beobachtet.</span></div>
                     break;
+                case IdleStatus.Holding:
+                    <i class="bi bi-hourglass"></i>
+                    <div><b>Mindestlaufzeit nach dem Start.</b> <span>Frühestens ab @s.NotBefore?.ToLocalTime().ToString("HH:mm") Uhr wird geprüft, ob alle Agents fertig sind.</span></div>
+                    break;
                 case IdleStatus.Firing:
                     <i class="bi bi-power"></i>
                     <div><b>Wird ausgeführt …</b></div>
                     break;
                 default:
                     <i class="bi bi-question-circle"></i>
-                    <div><b>Zustand unbekannt.</b> <span>Der Orchestrator ist nicht erreichbar – es wird nichts ausgelöst.</span></div>
+                    <div><b>Zustand unbekannt.</b> <span>@(s.AllowWithoutOrchestrator ? "Der Orchestrator ist nicht erreichbar – nach 10 Min wird es trotzdem versucht, aber nur, wenn niemand an der Workstation angemeldet ist." : "Der Orchestrator ist nicht erreichbar – es wird nichts ausgelöst.")</span></div>
                     break;
             }
         </div>

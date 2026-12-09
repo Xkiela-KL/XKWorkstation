@@ -9,6 +9,7 @@
 <StaleNotice WorkstationOffline="@(Workstation.IsOnline == false)" Connection="@Projection.Connection" />
 <RemoteApprovalsCard Class="idle-top" ShowToggle="true" />
 <IdleWatchCard Class="idle-top" />
+<WakeScheduleCard Class="idle-top" />
 
 @{ var projects = Projection.Latest?.Projects ?? []; }
 @if (projects.Count == 0 && Projection.Connection != OrchestratorConnection.Disabled) {
