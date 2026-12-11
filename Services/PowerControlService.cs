@@ -13,6 +13,21 @@ namespace XKWorkstation.Services {
 			"Write-Output ('MEMFREE='+$os.FreePhysicalMemory);" +
 			"Write-Output ('LOAD='+(Get-CimInstance Win32_Processor|Measure-Object -Property LoadPercentage -Average).Average)\"";
 
+		/// <summary>
+		/// Echter Standby (S3). "rundll32 powrprof.dll,SetSuspendState 0,1,0" taugt dafür nicht: rundll32 reicht
+		/// keine echten Bool-Argumente durch, der erste Parameter (bHibernate) kommt als Nicht-Null an – bei
+		/// aktiviertem Ruhezustand landet der PC so immer im Ruhezustand. Deshalb wird SetSuspendState per
+		/// P/Invoke mit bHibernate=false aufgerufen. Das Skript läuft Base64-kodiert in einem abgelösten Prozess,
+		/// damit die SSH-Sitzung sofort zurückkehrt und kein Quoting über ssh/cmd hinweg nötig ist.
+		/// </summary>
+		public const string SleepScript =
+			"Add-Type -Namespace XK -Name Power -MemberDefinition '[DllImport(\"powrprof.dll\", SetLastError = true)] public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);';" +
+			"[XK.Power]::SetSuspendState($false, $false, $false) | Out-Null";
+
+		public static readonly string SleepCommand =
+			"powershell -NoProfile -Command \"Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','" +
+			Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(SleepScript)) + "'\"";
+
 		private readonly SettingsService _settings;
 		private readonly WorkstationState _state;
 		private readonly ActionLogService _log;
@@ -99,7 +114,7 @@ namespace XKWorkstation.Services {
 				}
 
 				var (command, stops) = action switch {
-					PowerAction.Sleep => ("powershell -NoProfile -Command \"Start-Process rundll32.exe -ArgumentList 'powrprof.dll,SetSuspendState 0,1,0'\"", true),
+					PowerAction.Sleep => (SleepCommand, true),
 					PowerAction.Hibernate => ("shutdown.exe /h", true),
 					PowerAction.Restart => ("shutdown.exe /r /f /t 0", true),
 					PowerAction.Shutdown => ("shutdown.exe /s /f /t 0", true),
