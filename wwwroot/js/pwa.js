@@ -156,3 +156,62 @@
     };
     if (document.readyState === "complete") start(); else addEventListener("load", start);
 })();
+
+/* Push-Benachrichtigungen auf diesem Gerät (für Blazor: window.xkPush.state/enable/disable/test).
+ * Ergebnis von state(): "unsupported" | "denied" | "off" | "on". iOS erlaubt Push nur in der installierten App. */
+window.xkPush = (() => {
+    const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const registration = () => navigator.serviceWorker.ready;
+    const toKey = b64 => {
+        const s = (b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+        return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    };
+    const post = (url, body) => fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const device = () => {
+        const ua = navigator.userAgent;
+        const os = /android/i.test(ua) ? "Android" : /iphone|ipad/i.test(ua) ? "iOS" : /windows/i.test(ua) ? "Windows" : /mac/i.test(ua) ? "macOS" : "Gerät";
+        const browser = /edg\//i.test(ua) ? "Edge" : /chrome/i.test(ua) ? "Chrome" : /firefox/i.test(ua) ? "Firefox" : /safari/i.test(ua) ? "Safari" : "Browser";
+        return `${browser} auf ${os}`;
+    };
+
+    async function state() {
+        if (!supported()) return "unsupported";
+        if (Notification.permission === "denied") return "denied";
+        const sub = await (await registration()).pushManager.getSubscription();
+        return sub ? "on" : "off";
+    }
+
+    async function enable() {
+        if (!supported()) return "unsupported";
+        if (await Notification.requestPermission() !== "granted") return "denied";
+        const { key } = await (await fetch("/api/push/public-key", { credentials: "same-origin" })).json();
+        const reg = await registration();
+        let sub = await reg.pushManager.getSubscription();
+        if (sub && sub.options && sub.options.applicationServerKey) {
+            const current = new Uint8Array(sub.options.applicationServerKey);
+            const wanted = toKey(key);
+            if (current.length !== wanted.length || current.some((b, i) => b !== wanted[i])) { await sub.unsubscribe(); sub = null; }
+        }
+        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(key) });
+        const json = sub.toJSON();
+        const response = await post("/api/push/subscribe", { endpoint: json.endpoint, keys: json.keys, device: device() });
+        return response.ok ? "on" : "error";
+    }
+
+    async function disable() {
+        if (!supported()) return "unsupported";
+        const sub = await (await registration()).pushManager.getSubscription();
+        if (sub) {
+            await post("/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => { });
+            await sub.unsubscribe();
+        }
+        return "off";
+    }
+
+    async function test() {
+        const response = await post("/api/push/test");
+        return response.ok ? (await response.json()).sent : -1;
+    }
+
+    return { state, enable, disable, test };
+})();
