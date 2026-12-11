@@ -1388,3 +1388,27 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 .wake-history li { display: flex; gap: 0.45rem; align-items: baseline; }
 .wake-history .st-done i { color: var(--ok); }
 .wake-history .st-failed i, .wake-history .st-missed i { color: var(--warn); }
+
+/* ── Automatischer Standby (XKStandby) ─────────────────────────── */
+.standby-card.armed { border-color: rgba(129, 140, 248, 0.5); box-shadow: 0 0 0 1px rgba(129,140,248,0.2); }
+.standby-card.idle-top { margin-bottom: 1.25rem; }
+.standby-card .idle-status .btn-x { align-self: flex-start; margin-top: 0.4rem; }
+.idle-status.st-unknown > i { color: var(--text-dim); }
+.standby-form { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.6rem; }
+.standby-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.standby-row > span:first-child { display: flex; flex-direction: column; }
+.standby-row small { color: var(--text-dim); font-size: 0.8rem; }
+.standby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.5rem 1rem; }
+.standby-grid label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--text-dim); }
+.standby-grid label span { display: flex; align-items: center; gap: 0.4rem; color: var(--text); }
+.standby-grid input, .standby-ignore textarea {
+    width: 100%; background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); color: var(--text);
+    border-radius: var(--radius-sm); padding: 0.35rem 0.5rem;
+}
+.standby-grid input { max-width: 100px; }
+.standby-ignore { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.82rem; color: var(--text-dim); }
+.standby-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.standby-push { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--card-border); font-size: 0.88rem; }
+.standby-push > i { color: var(--accent-2); }
+.standby-details { margin-top: 0.6rem; font-size: 0.85rem; }
+.standby-details summary { cursor: pointer; color: var(--text-dim); }

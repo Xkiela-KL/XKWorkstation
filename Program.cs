@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -100,6 +100,9 @@ namespace XKWorkstation {
 			builder.Services.AddSingleton<StatusMonitorService>();
 			builder.Services.AddHostedService(sp => sp.GetRequiredService<StatusMonitorService>());
 			builder.Services.AddOrchestration(builder.Configuration);
+builder.Services.AddSingleton<XKWorkstation.Services.Push.WebPushService>();
+			builder.Services.AddSingleton<XKWorkstation.Services.Standby.StandbyService>();
+			builder.Services.AddHostedService(sp => sp.GetRequiredService<XKWorkstation.Services.Standby.StandbyService>());
 builder.Services.AddSingleton<WakeScheduleService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WakeScheduleService>());
 			builder.Services.AddSingleton<ICodexBackend, CodexBackend>();
@@ -144,6 +147,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<WakeScheduleServic
 			});
 
 			app.MapOrchestrationApi();
+			XKWorkstation.Services.Standby.StandbyEndpoints.MapStandbyApi(app);
 
 			await app.RunAsync();
 		}

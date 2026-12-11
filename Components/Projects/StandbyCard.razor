@@ -1,0 +1,277 @@
+@* Eigener Standby-Mechanismus (XKStandby-Agent auf der Workstation): Status, Einstellungen, Wach halten, Push. *@
+@using XKStandby.Core
+@using XKWorkstation.Services.Standby
+@implements IDisposable
+@inject StandbyService Standby
+@inject WorkstationState Workstation
+@inject ToastService Toast
+@inject IJSRuntime JS
+
+<section class="card-x standby-card @(Standby.Desired.Enabled ? "armed" : "") @Class" aria-labelledby="h-standby">
+    <div class="card-head">
+        <h2 id="h-standby"><i class="bi bi-moon"></i> Automatischer Standby</h2>
+        <span class="card-sub">dauerhaft · nur wenn wirklich nichts arbeitet</span>
+    </div>
+
+    @{ var st = Standby.Latest; var alive = Standby.AgentAlive; var d = Standby.Desired; }
+
+    @if (Workstation.IsOnline == false) {
+        <div class="idle-status"><i class="bi bi-power"></i><div><b>Workstation ist aus oder schläft.</b><span>Einstellungen: @StandbyService.Summary(d)</span></div></div>
+    } else if (!alive) {
+        <div class="idle-status st-blocked">
+            <i class="bi bi-exclamation-triangle"></i>
+            <div><b>Standby-Agent meldet sich nicht.</b>
+                <span>@(Standby.LastError ?? (st is null ? "Noch kein Status gelesen." : $"Letzter Status {Fmt.Rel(st.UpdatedUtc)}."))
+                    Ohne Agent geht der PC nie automatisch in Standby. Installation: <code>tools\XKStandby\install.ps1</code></span></div>
+        </div>
+    } else {
+        <div class="idle-status st-@Css(st!.Phase)" role="status">
+            @switch (st!.Phase) {
+                case StandbyPhase.Off:
+                    <i class="bi bi-pause-circle"></i>
+                    <div><b>Automatik aus.</b> <span>Der Agent misst nur und löst nichts aus.</span></div>
+                    break;
+                case StandbyPhase.Holding:
+                    <i class="bi bi-hourglass"></i>
+                    <div><b>Mindestlaufzeit nach Start/Aufwachen.</b> <span>Frühestens ab @((st.AwakeSince ?? DateTimeOffset.UtcNow).AddMinutes(st.Settings.MinUptimeMinutes).ToLocalTime().ToString("HH:mm")) Uhr.</span></div>
+                    break;
+                case StandbyPhase.KeepAwake:
+                    <i class="bi bi-cup-hot"></i>
+                    <div><b>Wach halten aktiv</b> <span>bis @Until(st).ToLocalTime().ToString("dd.MM. HH:mm") Uhr.</span></div>
+                    break;
+                case StandbyPhase.Busy:
+                    <i class="bi bi-lightning-charge"></i>
+                    <div><b>Es arbeitet noch etwas.</b>
+                        <ul class="idle-busy">
+                            @foreach (var b in st.Busy.Take(8)) { <li><span class="muted">@b.Kind:</span> @b.What</li> }
+                            @if (st.Busy.Count > 8) { <li class="muted">+ @(st.Busy.Count - 8) weitere</li> }
+                        </ul>
+                    </div>
+                    break;
+                case StandbyPhase.Calm:
+                    var left = st.FiresAt is { } f ? f - DateTimeOffset.UtcNow : TimeSpan.Zero;
+                    <i class="bi bi-hourglass-split"></i>
+                    <div><b>Alles ruhig.</b> <span>@(st.Settings.TestMode ? "Testmodus: Protokolleintrag" : "Vorwarnung") in @Countdown(left) – solange nichts anfängt.</span></div>
+                    break;
+                case StandbyPhase.Warning:
+                    var w = st.WarningUntil is { } u ? u - DateTimeOffset.UtcNow : TimeSpan.Zero;
+                    <i class="bi bi-alarm"></i>
+                    <div><b>Vorwarnung läuft: @(st.Settings.Action == "hibernate" ? "Ruhezustand" : "Standby") in @Countdown(w).</b>
+                        <AuthorizeView Roles="Administrator"><Authorized>
+                            <button class="btn-x primary" disabled="@_busy" @onclick="CancelAsync"><i class="bi bi-x-circle"></i> Abbrechen</button>
+                        </Authorized></AuthorizeView>
+                    </div>
+                    break;
+                case StandbyPhase.TestFired:
+                    <i class="bi bi-clipboard-check"></i>
+                    <div><b>Testmodus: Jetzt wäre der Standby ausgelöst worden.</b> <span>Nichts passiert; nach der nächsten Aktivität wird wieder gezählt.</span></div>
+                    break;
+                default:
+                    <i class="bi bi-moon-stars"></i>
+                    <div><b>Standby ausgelöst.</b></div>
+                    break;
+            }
+        </div>
+        @if (st.Load is { } l) {
+            <p class="hint-sm">Last (Ø @(st.Settings.LoadWindowSeconds / 60) Min): CPU @l.CpuPercent.ToString("0") % · GPU @l.GpuPercent.ToString("0") % · Datenträger @l.DiskMBps.ToString("0.0") MB/s · Netz @l.NetMBps.ToString("0.00") MB/s · letzte Eingabe vor @Fmt.Rel(DateTimeOffset.UtcNow.AddSeconds(-st.InputIdleSeconds)).Replace("vor ", "")</p>
+        }
+        @if (!Standby.InSync) { <p class="hint-sm"><i class="bi bi-arrow-repeat"></i> Einstellungen werden gerade an die Workstation übertragen …</p> }
+    }
+
+    <AuthorizeView Roles="Administrator">
+        <Authorized>
+            <div class="standby-form">
+                <label class="standby-row"><span><b>Automatik</b><small>PC geht selbstständig in Standby</small></span>
+                    <span class="switch"><input type="checkbox" @bind="_form.Enabled" /><span class="slider"></span></span></label>
+                <label class="standby-row"><span><b>Testmodus</b><small>nur protokollieren, nichts auslösen</small></span>
+                    <span class="switch"><input type="checkbox" @bind="_form.TestMode" /><span class="slider"></span></span></label>
+                <div class="standby-row"><span><b>Aktion</b></span>
+                    <div class="seg" role="group" aria-label="Aktion">
+                        <button class="seg-btn @(_form.Action == "sleep" ? "active" : "")" @onclick='() => _form.Action = "sleep"'>Standby</button>
+                        <button class="seg-btn @(_form.Action == "hibernate" ? "active" : "")" @onclick='() => _form.Action = "hibernate"'>Ruhezustand</button>
+                    </div></div>
+                <div class="standby-grid">
+                    <label>Ruhe am Stück <span><input type="number" min="1" max="240" @bind="_form.IdleMinutes" /> Min</span></label>
+                    <label>Vorwarnung <span><input type="number" min="10" max="900" step="5" @bind="_form.WarningSeconds" /> s</span></label>
+                    <label>Mindestlaufzeit <span><input type="number" min="0" max="240" @bind="_form.MinUptimeMinutes" /> Min</span></label>
+                    <label>Keine Eingabe seit <span><input type="number" min="1" max="240" @bind="_form.InputIdleMinutes" /> Min</span></label>
+                    <label>CPU unter <span><input type="number" min="1" max="100" @bind="_form.CpuPercent" /> %</span></label>
+                    <label>GPU unter <span><input type="number" min="1" max="100" @bind="_form.GpuPercent" /> %</span></label>
+                    <label>Datenträger unter <span><input type="number" min="0.1" step="0.5" @bind="_form.DiskMBps" /> MB/s</span></label>
+                    <label>Netzwerk unter <span><input type="number" min="0.05" step="0.1" @bind="_form.NetMBps" /> MB/s</span></label>
+                </div>
+                <label class="standby-ignore">Energieanforderungen ignorieren (eine pro Zeile, Textteil genügt)
+                    <textarea rows="2" @bind="_form.Ignore" placeholder="z. B. Realtek"></textarea></label>
+                <div class="standby-actions">
+                    <button class="btn-x primary" disabled="@_busy" @onclick="SaveAsync"><i class="bi bi-check2"></i> Speichern</button>
+                    <span class="muted">Wach halten:</span>
+                    <button class="btn-x ghost" disabled="@_busy" @onclick="() => KeepAwakeAsync(TimeSpan.FromHours(1))">1 Std</button>
+                    <button class="btn-x ghost" disabled="@_busy" @onclick="() => KeepAwakeAsync(TimeSpan.FromHours(4))">4 Std</button>
+                    <button class="btn-x ghost" disabled="@_busy" @onclick="KeepAwakeTomorrowAsync">bis morgen 8 Uhr</button>
+                    @if (d.KeepAwakeUntil is { } k && k > DateTimeOffset.UtcNow) {
+                        <button class="btn-x ghost" disabled="@_busy" @onclick="() => KeepAwakeAsync(null)"><i class="bi bi-x-lg"></i> bis @k.ToLocalTime().ToString("HH:mm") aufheben</button>
+                    }
+                </div>
+            </div>
+
+            <div class="standby-push">
+                <i class="bi bi-bell"></i>
+                <span>@PushText</span>
+                @if (_push == "off" || _push == "error") { <button class="btn-x ghost" @onclick="EnablePushAsync">Auf diesem Gerät aktivieren</button> }
+                @if (_push == "on") {
+                    <button class="btn-x ghost" @onclick="TestPushAsync">Test senden</button>
+                    <button class="btn-x ghost" @onclick="DisablePushAsync">Deaktivieren</button>
+                }
+            </div>
+        </Authorized>
+    </AuthorizeView>
+
+    @if (alive && st!.PowerRequests.Count > 0) {
+        <details class="standby-details"><summary>Windows-Energieanforderungen (@st.PowerRequests.Count)</summary>
+            <ul class="idle-busy">@foreach (var r in st.PowerRequests) { <li>@r</li> }</ul></details>
+    }
+    @if (st is { Log.Count: > 0 }) {
+        <details class="standby-details"><summary>Protokoll des Agents</summary>
+            <ul class="idle-busy">@foreach (var e in st.Log.Take(15)) { <li><span class="muted">@e.At.ToLocalTime().ToString("dd.MM. HH:mm")</span> @e.Title – @e.Detail</li> }</ul></details>
+    }
+</section>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private sealed class Form {
+        public bool Enabled { get; set; }
+        public bool TestMode { get; set; } = true;
+        public string Action { get; set; } = "sleep";
+        public int IdleMinutes { get; set; }
+        public int WarningSeconds { get; set; }
+        public int MinUptimeMinutes { get; set; }
+        public int InputIdleMinutes { get; set; }
+        public double CpuPercent { get; set; }
+        public double GpuPercent { get; set; }
+        public double DiskMBps { get; set; }
+        public double NetMBps { get; set; }
+        public string Ignore { get; set; } = "";
+    }
+
+    private Form _form = new();
+    private bool _busy;
+    private string _push = "unknown";
+    private Timer? _tick;
+
+    private string PushText => _push switch {
+        "on" => "Vorwarnungen kommen als Benachrichtigung auf dieses Gerät – mit „Abbrechen“.",
+        "off" => "Vorwarnung auch als Benachrichtigung auf dieses Gerät (z. B. Handy)?",
+        "denied" => "Benachrichtigungen sind für diese Seite im Browser blockiert.",
+        "unsupported" => "Dieser Browser kann keine Push-Benachrichtigungen (auf dem iPhone nur in der installierten App).",
+        "error" => "Anmeldung für Benachrichtigungen fehlgeschlagen.",
+        _ => "Benachrichtigungen werden geprüft …"
+    };
+
+    protected override void OnInitialized() {
+        LoadForm(Standby.Desired);
+        Standby.Changed += OnChanged;
+        _tick = new Timer(_ => OnChanged(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!firstRender)
+            return;
+        try {
+            _push = await JS.InvokeAsync<string>("xkPush.state");
+        } catch (JSException) {
+            _push = "unsupported";
+        }
+        StateHasChanged();
+    }
+
+    private void LoadForm(StandbySettings s) => _form = new Form {
+        Enabled = s.Enabled, TestMode = s.TestMode, Action = s.Action, IdleMinutes = s.IdleMinutes, WarningSeconds = s.WarningSeconds,
+        MinUptimeMinutes = s.MinUptimeMinutes, InputIdleMinutes = s.InputIdleMinutes, CpuPercent = s.CpuPercent, GpuPercent = s.GpuPercent,
+        DiskMBps = s.DiskMBps, NetMBps = s.NetMBps, Ignore = string.Join("\n", s.IgnoreRequests)
+    };
+
+    private StandbySettings FromForm(StandbySettings current) => current with {
+        Enabled = _form.Enabled, TestMode = _form.TestMode, Action = _form.Action, IdleMinutes = _form.IdleMinutes,
+        WarningSeconds = _form.WarningSeconds, MinUptimeMinutes = _form.MinUptimeMinutes, InputIdleMinutes = _form.InputIdleMinutes,
+        CpuPercent = _form.CpuPercent, GpuPercent = _form.GpuPercent, DiskMBps = _form.DiskMBps, NetMBps = _form.NetMBps,
+        IgnoreRequests = _form.Ignore.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+    };
+
+    private async Task<string?> AdminAsync() {
+        var user = (await AuthStateTask).User;
+        if (user.IsInRole("Administrator"))
+            return user.Identity?.Name ?? "unbekannt";
+        Toast.Notify(new ToastMessage { Type = ToastType.Danger, Message = "Keine Berechtigung." });
+        return null;
+    }
+
+    private async Task Run(Func<string, Task<string?>> action, string success) {
+        if (await AdminAsync() is not { } by)
+            return;
+        _busy = true;
+        try {
+            var error = await action(by);
+            Toast.Notify(new ToastMessage { Type = error is null ? ToastType.Success : ToastType.Warning, Message = error ?? success });
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private Task SaveAsync() => Run(async by => {
+        var s = StandbySettings.Clamp(FromForm(Standby.Desired));
+        var error = await Standby.SaveAsync(s, by);
+        LoadForm(Standby.Desired);
+        return error;
+    }, "Gespeichert und an die Workstation übertragen.");
+
+    private Task KeepAwakeAsync(TimeSpan? span) => Run(by =>
+        Standby.SaveAsync(Standby.Desired with { KeepAwakeUntil = span is { } s ? DateTimeOffset.UtcNow + s : null }, by),
+        span is null ? "Wach halten aufgehoben." : "Die Workstation bleibt wach.");
+
+    private Task KeepAwakeTomorrowAsync() {
+        var local = DateTime.Now.Date.AddDays(DateTime.Now.Hour < 8 ? 0 : 1).AddHours(8);
+        return KeepAwakeAsync(new DateTimeOffset(local) - DateTimeOffset.Now);
+    }
+
+    private Task CancelAsync() => Run(by => Standby.CancelAsync($"{by} (Website)"), "Abgebrochen – die Wartezeit beginnt von vorn.");
+
+    private async Task EnablePushAsync() {
+        _push = await SafeJs("xkPush.enable");
+        if (_push == "on")
+            Toast.Notify(new ToastMessage { Type = ToastType.Success, Message = "Benachrichtigungen auf diesem Gerät aktiv." });
+    }
+
+    private async Task DisablePushAsync() => _push = await SafeJs("xkPush.disable");
+
+    private async Task TestPushAsync() {
+        var sent = await JS.InvokeAsync<int>("xkPush.test");
+        Toast.Notify(new ToastMessage { Type = sent > 0 ? ToastType.Success : ToastType.Warning, Message = sent > 0 ? $"An {sent} Gerät(e) gesendet." : "Kein Gerät erreicht." });
+    }
+
+    private async Task<string> SafeJs(string fn) {
+        try {
+            return await JS.InvokeAsync<string>(fn);
+        } catch (JSException) {
+            return "error";
+        }
+    }
+
+    private static DateTimeOffset Until(StandbyStatus s) =>
+        new[] { s.Settings.KeepAwakeUntil, s.LocalKeepAwakeUntil }.Where(x => x is not null).Select(x => x!.Value).DefaultIfEmpty(DateTimeOffset.UtcNow).Max();
+
+    private static string Css(StandbyPhase p) => p switch {
+        StandbyPhase.Calm => "counting", StandbyPhase.Busy => "busy", StandbyPhase.Warning => "blocked", _ => "unknown"
+    };
+
+    private static string Countdown(TimeSpan t) => t <= TimeSpan.Zero ? "wenigen Sekunden"
+        : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes}:{t.Seconds:00} Min" : $"{(int)Math.Ceiling(t.TotalSeconds)} s";
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Standby.Changed -= OnChanged;
+        _tick?.Dispose();
+    }
+}

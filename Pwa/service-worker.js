@@ -126,3 +126,52 @@ async function storable(response) {
 function isHtml(response) {
     return (response.headers.get("content-type") || "").includes("text/html");
 }
+
+/* ── Push-Benachrichtigungen (z. B. Vorwarnung vor dem Standby der Workstation) ─────────
+ * Nutzlast (JSON, siehe Services/Push/WebPushService.cs): title, body, tag, url, requireInteraction, expiresAt,
+ * actions: [{ action, title, post }]. Eine Aktion mit "post" schickt einen POST an diese URL (mit Anmelde-Cookie),
+ * ohne die App zu öffnen – so lässt sich der Standby direkt aus der Benachrichtigung abbrechen.
+ */
+self.addEventListener("push", event => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; } catch { data = { title: "XKWorkstation", body: event.data && event.data.text() }; }
+    const actions = Array.isArray(data.actions) ? data.actions : [];
+    event.waitUntil(self.registration.showNotification(data.title || "XKWorkstation", {
+        body: data.body || "",
+        tag: data.tag || undefined,
+        renotify: !!data.tag,
+        requireInteraction: !!data.requireInteraction,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        vibrate: [200, 100, 200],
+        actions: actions.map(a => ({ action: a.action, title: a.title })),
+        data: { url: data.url || "/", actions, expiresAt: data.expiresAt || null },
+    }));
+});
+
+self.addEventListener("notificationclick", event => {
+    const note = event.notification;
+    const data = note.data || {};
+    const action = (data.actions || []).find(a => a.action === event.action);
+    note.close();
+    event.waitUntil((async () => {
+        if (action && action.post) {
+            try {
+                const response = await fetch(action.post, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" });
+                if (response.ok) {
+                    await self.registration.showNotification("Abgebrochen", { body: "Die Workstation bleibt an.", tag: note.tag || undefined, icon: "/icons/icon-192.png" });
+                    return;
+                }
+            } catch { /* fällt auf das Öffnen der App zurück */ }
+        }
+        const url = new URL(data.url || "/", self.location.origin).href;
+        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        const open = clients.find(c => c.url.startsWith(self.location.origin));
+        if (open) {
+            await open.focus();
+            if (open.url !== url && "navigate" in open) await open.navigate(url);
+        } else {
+            await self.clients.openWindow(url);
+        }
+    })());
+});

@@ -21,6 +21,13 @@
     <Content Remove="tests/**" />
     <None Remove="tests/**" />
     <EmbeddedResource Remove="tests/**" />
+    <!-- tools/ enthält eigene Projekte (z. B. den Windows-Agent XKStandby). Nur dessen plattformneutraler Kern
+         (Einstellungen, Status, Regeln) wird mitkompiliert, damit Website und Agent dasselbe Format sprechen. -->
+    <Compile Remove="tools/**" />
+    <Content Remove="tools/**" />
+    <None Remove="tools/**" />
+    <EmbeddedResource Remove="tools/**" />
+    <Compile Include="tools/XKStandby/Core/*.cs" />
   </ItemGroup>
 
   <ItemGroup>
