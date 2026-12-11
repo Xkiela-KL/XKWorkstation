@@ -132,6 +132,18 @@ namespace XKWorkstation.Tests {
 		}
 
 		[Fact]
+		public void Parses_real_workstation_output_with_mangled_umlaut() {
+			// So schreibt die SYSTEM-Aufgabe auf der Workstation (OEM-Codepage: "AUSFÜHRUNG" mit Ersatzzeichen).
+			const string text = "DISPLAY:\r\nKeine.\r\n\r\nSYSTEM:\r\n[DRIVER] NVIDIA High Definition Audio (HDAUDIO\\FUNC_01&VEN_10DE&DEV_00A4\\5&7bedc37&0&0001)\r\n"
+				+ "Ein Audiostream wird derzeit verwendet.\r\n\r\nAWAYMODE:\r\nKeine.\r\n\r\nAUSF�HRUNG:\r\n"
+				+ "[PROCESS] \\Device\\HarddiskVolume3\\Program Files\\WindowsApps\\Claude_19\\app\\claude.exe\r\nElectron\r\n\r\nPERFBOOST:\r\nKeine.\r\n\r\nACTIVELOCKSCREEN:\r\nKeine.\r\n";
+			var r = PowerRequestsParser.Parse(text);
+			Assert.Equal(2, r.Count);
+			Assert.StartsWith("SYSTEM: [DRIVER] NVIDIA High Definition Audio", r[0]);
+			Assert.Equal("AUSF�HRUNG: [PROCESS] claude.exe – Electron", r[1]);
+		}
+
+		[Fact]
 		public void Codex_turn_detection() {
 			const string running = """{"type":"event_msg","payload":{"type":"task_complete"}}\n{"type":"event_msg","payload":{"type":"task_started"}}""";
 			const string done = """{"type":"event_msg","payload":{"type":"task_started"}}\n{"type":"event_msg","payload":{"type":"task_complete"}}""";

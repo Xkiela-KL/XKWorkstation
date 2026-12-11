@@ -4,9 +4,9 @@ namespace XKStandby.Core;
 
 /// <summary>Liest die Ausgabe von <c>powercfg /requests</c> (deutsch oder englisch).</summary>
 public static class PowerRequestsParser {
-	/// <summary>Diese Kategorien halten den PC wach. DISPLAY allein (z. B. ein Video im Vordergrund) zählt mit, weil
-	/// Windows dabei fast immer auch SYSTEM anfordert; PERFBOOST/ACTIVELOCKSCREEN sind keine Arbeit.</summary>
-	private static readonly HashSet<string> Relevant = new(StringComparer.OrdinalIgnoreCase) { "DISPLAY", "SYSTEM", "AWAYMODE", "EXECUTION" };
+	/// <summary>Kategorien, die keine Arbeit bedeuten. Alle anderen (DISPLAY, SYSTEM, AWAYMODE, EXECUTION – auf Deutsch
+	/// "AUSFÜHRUNG", je nach Codepage verstümmelt) halten den PC wach.</summary>
+	private static readonly HashSet<string> Irrelevant = new(StringComparer.OrdinalIgnoreCase) { "PERFBOOST", "ACTIVELOCKSCREEN" };
 
 	public static List<string> Parse(string text) {
 		var result = new List<string>();
@@ -16,12 +16,13 @@ public static class PowerRequestsParser {
 			var line = raw.Trim();
 			if (line.Length == 0)
 				continue;
-			if (line.EndsWith(':') && line.Length > 1 && line[..^1].All(c => char.IsUpper(c) || c == '_')) {
+			// Abschnittsüberschrift: ein Wort in Großbuchstaben mit Doppelpunkt (Umlaute evtl. als Ersatzzeichen).
+			if (line.EndsWith(':') && line.Length > 1 && !line.StartsWith('[') && !line.Contains(' ') && !line[..^1].Any(char.IsLower)) {
 				Flush();
 				section = line[..^1];
 				continue;
 			}
-			if (section is null || !Relevant.Contains(section))
+			if (section is null || Irrelevant.Contains(section))
 				continue;
 			if (line is "Keine." or "None.")
 				continue;
@@ -44,13 +45,15 @@ public static class PowerRequestsParser {
 		}
 	}
 
-	/// <summary>"[PROCESS] \Device\HarddiskVolume3\…\chrome.exe" → "[PROCESS] chrome.exe".</summary>
+	/// <summary>"[PROCESS] \Device\HarddiskVolume3\…\chrome.exe" → "[PROCESS] chrome.exe"; Treiber bleiben, wie sie sind.</summary>
 	private static string Shorten(string line) {
 		var close = line.IndexOf(']');
 		if (close < 0)
 			return line;
 		var kind = line[..(close + 1)];
 		var rest = line[(close + 1)..].Trim();
+		if (!rest.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase))
+			return line;
 		var slash = rest.LastIndexOf('\\');
 		return $"{kind} {(slash >= 0 && slash < rest.Length - 1 ? rest[(slash + 1)..] : rest)}";
 	}
