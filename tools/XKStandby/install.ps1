@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Installiert oder aktualisiert XKStandby (eigener Standby-Mechanismus) auf der Workstation.
 
@@ -87,7 +87,11 @@ if (-not $SkipSystemTask) {
 
 Step 'Starten'
 Start-ScheduledTask -TaskName $agentTask
-Start-Sleep -Seconds 8
 $status = Join-Path $data 'status.json'
-if (-not (Test-Path $status) -or ((Get-Date) - (Get-Item $status).LastWriteTime).TotalSeconds -gt 60) { throw 'XKStandby schreibt keinen Status' }
+$started = Get-Date
+do {
+	Start-Sleep -Seconds 3
+	$ok = (Test-Path $status) -and (Get-Item $status).LastWriteTime -gt $started
+} until ($ok -or ((Get-Date) - $started).TotalSeconds -gt 45)
+if (-not $ok) { throw 'XKStandby schreibt keinen Status' }
 Write-Host 'XKStandby läuft.' -ForegroundColor Green
