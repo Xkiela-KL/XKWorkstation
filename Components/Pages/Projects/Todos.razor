@@ -1,0 +1,191 @@
+@page "/projects/{ProjectId}/todos"
+@attribute [Authorize]
+@inherits ProjectPageBase
+@using XKWorkstation.Services.Todos
+@inject TodoService TodoSvc
+
+<PageTitle>@(Project?.Name ?? ProjectId) – To-dos</PageTitle>
+
+<ConfirmDialog @ref="_confirm" />
+<ProjectHeader Project="Project" Section="To-dos" />
+
+@if (!TodoStore.IsValidId(ProjectId)) {
+    <p class="empty"><i class="bi bi-question-circle"></i> Ungültige Projekt-ID.</p>
+}
+else {
+    <div class="todo-toolbar">
+        @if (CanOperate) {
+            <form class="todo-new" @onsubmit="CreateListAsync">
+                <input type="text" @bind="_newList" @bind:event="oninput" placeholder="Neue Liste, z. B. Bugs oder Ideen" maxlength="@TodoStore.MaxTitleLength" aria-label="Name der neuen Liste" />
+                <button type="submit" class="btn-x primary" disabled="@string.IsNullOrWhiteSpace(_newList)"><i class="bi bi-plus-lg"></i> Liste anlegen</button>
+            </form>
+        }
+        <span class="card-sub todo-agent-hint" title="So finden Claude und Codex die Listen">
+            <i class="bi bi-terminal"></i> Für Agents: <code>xktodo show @ProjectId</code>
+        </span>
+    </div>
+
+    @if (_lists.Count == 0) {
+        <p class="empty"><i class="bi bi-check2-square"></i> Für dieses Projekt gibt es noch keine To-do-Liste.</p>
+    }
+
+    <div class="todo-grid">
+        @foreach (var list in _lists) {
+            var l = list;
+            <section class="card-x todo-list" aria-labelledby="@($"h-{l.Slug}")">
+                <div class="card-head">
+                    @if (_renaming == l.Slug) {
+                        <form class="todo-rename" @onsubmit="() => RenameAsync(l)">
+                            <input type="text" @bind="_renameText" maxlength="@TodoStore.MaxTitleLength" aria-label="Neuer Listenname" autofocus />
+                            <button type="submit" class="btn-x ghost icon-only" title="Speichern"><i class="bi bi-check-lg"></i></button>
+                            <button type="button" class="btn-x ghost icon-only" title="Abbrechen" @onclick="() => _renaming = null"><i class="bi bi-x-lg"></i></button>
+                        </form>
+                    }
+                    else {
+                        <h2 id="@($"h-{l.Slug}")"><i class="bi bi-list-check"></i> @l.Title</h2>
+                        <span class="card-sub">@l.Open offen · @(l.Items.Count - l.Open) erledigt</span>
+                    }
+                </div>
+
+                @if (l.Items.Count == 0) {
+                    <p class="empty">Noch keine Einträge.</p>
+                }
+                <ul class="todo-items">
+                    @foreach (var item in l.Items) {
+                        var it = item;
+                        <li class="@(it.Done ? "done" : "")">
+                            @if (_editing == (l.Slug, it.Number)) {
+                                <form class="todo-edit" @onsubmit="() => SaveEditAsync(l, it)">
+                                    <input type="text" @bind="_editText" maxlength="@TodoStore.MaxItemLength" aria-label="Eintrag bearbeiten" autofocus />
+                                    <button type="submit" class="btn-x ghost icon-only" title="Speichern"><i class="bi bi-check-lg"></i></button>
+                                    <button type="button" class="btn-x ghost icon-only" title="Abbrechen" @onclick="() => _editing = null"><i class="bi bi-x-lg"></i></button>
+                                </form>
+                            }
+                            else {
+                                <label>
+                                    <input type="checkbox" checked="@it.Done" disabled="@(!CanOperate)" @onchange="e => ToggleAsync(l, it, e.Value is true)" />
+                                    <span class="todo-num">@it.Number</span>
+                                    <span class="todo-text">@it.Text</span>
+                                </label>
+                                @if (CanOperate) {
+                                    <span class="todo-actions">
+                                        <button type="button" class="chip chip-btn" title="Bearbeiten" @onclick="() => StartEdit(l, it)"><i class="bi bi-pencil"></i></button>
+                                        <button type="button" class="chip chip-btn" title="Entfernen" @onclick="() => RemoveAsync(l, it)"><i class="bi bi-trash3"></i></button>
+                                    </span>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+
+                @if (CanOperate) {
+                    <form class="todo-add" @onsubmit="() => AddAsync(l)">
+                        <input type="text" value="@_newItem.GetValueOrDefault(l.Slug)"  @oninput="e => _newItem[l.Slug] = e.Value?.ToString() ?? string.Empty"
+                               placeholder="Neuer Eintrag …" maxlength="@TodoStore.MaxItemLength" aria-label="@($"Neuer Eintrag für {l.Title}")" />
+                        <button type="submit" class="btn-x ghost icon-only" title="Hinzufügen"><i class="bi bi-plus-lg"></i></button>
+                    </form>
+                    <div class="todo-foot">
+                        <code title="Dateiname für xktodo">@l.Slug</code>
+                        <span>
+                            <button type="button" class="chip chip-btn" @onclick="() => StartRename(l)"><i class="bi bi-input-cursor-text"></i> Umbenennen</button>
+                            @if (l.Items.Count > l.Open) {
+                                <button type="button" class="chip chip-btn" @onclick="() => RemoveDoneAsync(l)"><i class="bi bi-check2-all"></i> Erledigte entfernen</button>
+                            }
+                            <button type="button" class="chip chip-btn danger" @onclick="() => DeleteListAsync(l)"><i class="bi bi-trash3"></i> Löschen</button>
+                        </span>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private ConfirmDialog _confirm = default!;
+    private List<TodoList> _lists = [];
+    private string _newList = "";
+    private readonly Dictionary<string, string> _newItem = [];
+    private string? _renaming;
+    private string _renameText = "";
+    private (string Slug, int Number)? _editing;
+    private string _editText = "";
+
+    protected override async Task OnInitializedAsync() {
+        await base.OnInitializedAsync();
+        TodoSvc.Changed += OnTodosChanged;
+    }
+
+    protected override void OnParametersSet() => Reload();
+
+    private void Reload() {
+        _lists = TodoStore.IsValidId(ProjectId) ? TodoSvc.Store.GetLists(ProjectId!).ToList() : [];
+    }
+
+    private void OnTodosChanged() => _ = InvokeAsync(() => { Reload(); StateHasChanged(); });
+
+    /// <summary>Führt eine Änderung aus; Fehler (z. B. zwischenzeitlich vom Agenten geändert) erscheinen als Hinweis.</summary>
+    private void Apply(Action change) {
+        if (!CanOperate)
+            return;
+        try {
+            change();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException) {
+            Toast.Notify(new ToastMessage(ToastType.Warning, ex.Message));
+        }
+        Reload();
+    }
+
+    private void CreateListAsync() => Apply(() => {
+        TodoSvc.Store.CreateList(ProjectId!, _newList);
+        _newList = "";
+    });
+
+    private void AddAsync(TodoList l) => Apply(() => {
+        if (string.IsNullOrWhiteSpace(_newItem.GetValueOrDefault(l.Slug)))
+            return;
+        TodoSvc.Store.AddItem(ProjectId!, l.Slug, _newItem[l.Slug]);
+        _newItem[l.Slug] = "";
+    });
+
+    private void ToggleAsync(TodoList l, TodoItem it, bool done) =>
+        Apply(() => TodoSvc.Store.SetDone(ProjectId!, l.Slug, it.Number, done, it.Text));
+
+    private void StartEdit(TodoList l, TodoItem it) {
+        _editing = (l.Slug, it.Number);
+        _editText = it.Text;
+    }
+
+    private void SaveEditAsync(TodoList l, TodoItem it) => Apply(() => {
+        TodoSvc.Store.UpdateItem(ProjectId!, l.Slug, it.Number, _editText, it.Text);
+        _editing = null;
+    });
+
+    private void RemoveAsync(TodoList l, TodoItem it) =>
+        Apply(() => TodoSvc.Store.RemoveItem(ProjectId!, l.Slug, it.Number, it.Text));
+
+    private void RemoveDoneAsync(TodoList l) => Apply(() => TodoSvc.Store.RemoveDone(ProjectId!, l.Slug));
+
+    private void StartRename(TodoList l) {
+        _renaming = l.Slug;
+        _renameText = l.Title;
+    }
+
+    private void RenameAsync(TodoList l) => Apply(() => {
+        TodoSvc.Store.RenameList(ProjectId!, l.Slug, _renameText);
+        _renaming = null;
+    });
+
+    private async Task DeleteListAsync(TodoList l) {
+        var ok = await _confirm.ShowAsync("Liste löschen?",
+            $"„{l.Title}“ mit {l.Items.Count} Einträgen wird gelöscht (eine Kopie bleibt im Papierkorb-Ordner auf dem Pi).",
+            new ConfirmDialogOptions { YesButtonText = "Löschen", NoButtonText = "Abbrechen", YesButtonColor = ButtonColor.Danger });
+        if (ok)
+            Apply(() => TodoSvc.Store.DeleteList(ProjectId!, l.Slug));
+    }
+
+    public override void Dispose() {
+        TodoSvc.Changed -= OnTodosChanged;
+        base.Dispose();
+    }
+}

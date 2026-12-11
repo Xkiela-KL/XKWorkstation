@@ -1,5 +1,6 @@
-@* Breadcrumb, Projektname, Bereichs-Tabs (Overview | Agents) und Verbindungsstatus. *@
+@* Breadcrumb, Projektname, Bereichs-Tabs (Overview | Agents | To-dos) und Verbindungsstatus. *@
 @inject OrchestratorProjection Projection
+@inject XKWorkstation.Services.Todos.TodoService Todos
 
 <div class="proj-head">
     <nav class="crumbs" aria-label="Brotkrumen">
@@ -25,6 +26,11 @@
                     <span class="count">@n</span>
                 }
             </NavLink>
+            <NavLink href="@($"/projects/{Project.Id}/todos")"><i class="bi bi-check2-square"></i> To-dos
+                @if (OpenTodos(Project.Id) is > 0 and var t) {
+                    <span class="count">@t</span>
+                }
+            </NavLink>
         </nav>
     }
 </div>
@@ -32,4 +38,7 @@
 @code {
     [Parameter] public ProjectSnapshot? Project { get; set; }
     [Parameter] public string? Section { get; set; }
+
+    private int OpenTodos(string projectId) =>
+        XKWorkstation.Services.Todos.TodoStore.IsValidId(projectId) ? Todos.Store.GetLists(projectId).Sum(l => l.Open) : 0;
 }

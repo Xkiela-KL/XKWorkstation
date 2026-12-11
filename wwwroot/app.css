@@ -1388,3 +1388,29 @@ code.wrap { white-space: pre-wrap; word-break: break-all; }
 .wake-history li { display: flex; gap: 0.45rem; align-items: baseline; }
 .wake-history .st-done i { color: var(--ok); }
 .wake-history .st-failed i, .wake-history .st-missed i { color: var(--warn); }
+
+/* ── To-do-Listen pro Projekt ─────────────────────────────────── */
+.todo-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 1.2rem 0; }
+.todo-new { display: flex; gap: 0.5rem; flex: 1 1 360px; max-width: 560px; }
+.todo-new input { flex: 1; min-width: 0; }
+.todo-agent-hint code { color: var(--text-dim); }
+.todo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1.2rem; align-items: start; }
+.todo-list .card-head { margin-bottom: 0.8rem; }
+.todo-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.todo-items li { display: flex; align-items: flex-start; gap: 0.4rem; padding: 0.35rem 0.4rem; border-radius: 8px; }
+.todo-items li:hover { background: rgba(255, 255, 255, 0.04); }
+.todo-items label { display: flex; align-items: flex-start; gap: 0.55rem; flex: 1; min-width: 0; cursor: pointer; margin: 0; }
+.todo-items input[type="checkbox"] { margin-top: 0.25rem; accent-color: var(--accent); flex-shrink: 0; }
+.todo-num { color: var(--text-faint); font-size: 0.75rem; min-width: 1.4rem; text-align: right; margin-top: 0.15rem; font-variant-numeric: tabular-nums; }
+.todo-text { overflow-wrap: anywhere; }
+.todo-items li.done .todo-text { color: var(--text-faint); text-decoration: line-through; }
+.todo-actions { display: flex; gap: 0.25rem; opacity: 0; transition: opacity 0.15s ease; }
+.todo-items li:hover .todo-actions, .todo-items li:focus-within .todo-actions { opacity: 1; }
+@media (hover: none) { .todo-actions { opacity: 1; } }
+.todo-add, .todo-edit, .todo-rename { display: flex; gap: 0.4rem; margin-top: 0.8rem; }
+.todo-edit, .todo-rename { margin-top: 0; flex: 1; }
+.todo-add input, .todo-edit input, .todo-rename input { flex: 1; min-width: 0; }
+.todo-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.9rem; font-size: 0.8rem; color: var(--text-faint); }
+.todo-foot span { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.chip-btn.danger { color: var(--danger); }
+.todo-actions .chip { padding: 0.2rem 0.5rem; }

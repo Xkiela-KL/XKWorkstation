@@ -68,6 +68,9 @@ Step 'Austausch (vorherige Version bleibt als /opt/homedashboard.prev-<zeit>)'
 $prev = "/opt/homedashboard.prev-$stamp"
 Remote "chmod +x ~/xkworkstation-staging/XKWorkstation && sudo rsync -a --exclude data/ /opt/homedashboard/ $prev/ && sudo chown -R xkiela:xkiela $prev && sudo systemctl stop xkworkstation && rsync -a --delete --exclude data/ ~/xkworkstation-staging/ /opt/homedashboard/ && sudo systemctl start xkworkstation"
 
+Step 'To-do-CLI xktodo für Claude/Codex (/usr/local/bin/xktodo)'
+Remote "sudo install -m 755 /opt/homedashboard/integrations/todo/xktodo /usr/local/bin/xktodo && sudo sed -i 's/\r$//' /usr/local/bin/xktodo && xktodo --help >/dev/null"
+
 Step 'Prüfung'
 Start-Sleep 8
 Remote "systemctl is-active xkworkstation && curl -s -o /dev/null -w 'login %{http_code}\n' http://127.0.0.1:5000/login && (curl -s -m 5 http://127.0.0.1:5090/health || echo 'Tunnel noch nicht verbunden')"

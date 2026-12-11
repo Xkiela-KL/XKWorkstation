@@ -1,0 +1,3 @@
+#!/bin/sh
+# Installiert von ops/deploy-pi.ps1 nach /usr/local/bin/xktodo
+exec python3 /opt/homedashboard/integrations/todo/xktodo.py "$@"

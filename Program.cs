@@ -12,6 +12,7 @@ using XKWorkstation.Pwa;
 using XKWorkstation.Services;
 using XKWorkstation.Services.Orchestration;
 using XKWorkstation.Services.Codex;
+using XKWorkstation.Services.Todos;
 
 namespace XKWorkstation {
 	public class Program {
@@ -102,6 +103,11 @@ namespace XKWorkstation {
 			builder.Services.AddOrchestration(builder.Configuration);
 builder.Services.AddSingleton<WakeScheduleService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WakeScheduleService>());
+			// To-do-Listen pro Projekt: Markdown unter data/todos, für Agenten per CLI xktodo erreichbar.
+			builder.Services.AddSingleton(sp => new TodoStore(builder.Configuration["Todos:Root"]
+				?? Path.Combine(builder.Environment.ContentRootPath, "data", "todos")));
+			builder.Services.AddSingleton<TodoService>();
+			builder.Services.AddHostedService(sp => sp.GetRequiredService<TodoService>());
 			builder.Services.AddSingleton<ICodexBackend, CodexBackend>();
 			builder.Services.AddHostedService<CodexBridgeService>();
 			builder.Services.AddSingleton<WorkerInventory>();
