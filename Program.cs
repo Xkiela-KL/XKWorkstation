@@ -154,6 +154,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<WakeScheduleServic
 
 			app.MapOrchestrationApi();
 			XKWorkstation.Services.Standby.StandbyEndpoints.MapStandbyApi(app);
+			XKWorkstation.Services.Gallery.GalleryEndpoints.MapGallery(app);
 
 			await app.RunAsync();
 		}
