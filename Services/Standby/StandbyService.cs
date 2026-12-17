@@ -81,7 +81,7 @@ namespace XKWorkstation.Services.Standby {
 		}
 
 		public static string Summary(StandbySettings s) => !s.Enabled ? "aus"
-			: $"{(s.TestMode ? "Testmodus, " : "")}{(s.Action == "hibernate" ? "Ruhezustand" : "Standby")} nach {s.IdleMinutes} Min Ruhe, Vorwarnung {s.WarningSeconds} s"
+			: $"{(s.TestMode ? "Testmodus, " : "")}{(s.Action == "hibernate" ? "Ruhezustand" : "Standby")} nach {s.IdleMinutes} Min ohne Eingabe und Arbeit (Vorwarnung in den letzten {s.WarningSeconds} s)"
 			  + (s.KeepAwakeUntil is { } k && k > DateTimeOffset.UtcNow ? $", wach bis {k.ToLocalTime():dd.MM. HH:mm}" : "");
 
 		protected override async Task ExecuteAsync(CancellationToken ct) {
@@ -133,9 +133,10 @@ namespace XKWorkstation.Services.Standby {
 				_pushedWarning = until;
 				var seconds = (int)Math.Ceiling((until - now).TotalSeconds);
 				var what = status.Settings.Action == "hibernate" ? "den Ruhezustand" : "Standby";
+				var quiet = status.CalmSince is { } calm ? Math.Max(1, (int)Math.Round((now - calm).TotalMinutes)) : status.Settings.IdleMinutes;
 				_ = _push.SendToAllAsync(new PushMessage(
 					$"Workstation geht in {seconds} s in {what}",
-					$"Seit {status.Settings.IdleMinutes} Minuten arbeitet nichts mehr. Tippe auf „Abbrechen“, damit sie an bleibt.",
+					$"Seit {quiet} Min keine Eingabe und keine Arbeit. Tippe auf „Abbrechen“, damit sie an bleibt.",
 					Tag: "xk-standby", Url: "/", RequireInteraction: true, ExpiresAt: until,
 					Actions: [new PushAction("cancel-standby", "Abbrechen", Post: "/api/standby/cancel")]), ttlSeconds: Math.Max(10, seconds));
 			}
@@ -162,10 +163,10 @@ namespace XKWorkstation.Services.Standby {
 			return $"Übertragung an die Workstation fehlgeschlagen: {error}";
 		}
 
-		private static bool Same(StandbySettings a, StandbySettings b) =>
+		public static bool Same(StandbySettings a, StandbySettings b) =>
 			JsonSerializer.Serialize(StandbySettings.Clamp(a), StandbyJson.Options) == JsonSerializer.Serialize(StandbySettings.Clamp(b), StandbyJson.Options);
 
-		private static StandbySettings Load(string file) {
+		public static StandbySettings Load(string file) {
 			try {
 				return File.Exists(file) ? StandbySettings.Clamp(JsonSerializer.Deserialize<StandbySettings>(File.ReadAllText(file), StandbyJson.Options) ?? new()) : new();
 			} catch (JsonException) {

@@ -112,16 +112,17 @@ internal sealed class StandbyAgent : ApplicationContext {
 			var by = cancel.Split('|').ElementAtOrDefault(1) ?? "Website";
 			if (_engine.Cancel(now, by)) {
 				CloseWarning();
-				Add("Vorwarnung abgebrochen", $"von {by} – Wartezeit beginnt von vorn");
+				Add("Vorwarnung abgebrochen", $"von {by} – Countdown beginnt von vorn");
 			}
 		}
 
 		var before = _engine.Phase;
-		var command = _engine.Tick(now, busy, settings, _awakeSince);
+		var command = _engine.Tick(now, busy, settings, _awakeSince, inputs.InputIdleSeconds);
+		var quietFor = _engine.CalmSince is { } calm ? ActivityRules.Fmt((int)(now - calm).TotalSeconds) : "?";
 		var actionName = settings.Action == "hibernate" ? "den Ruhezustand" : "Standby";
 		switch (command) {
 			case EngineCommand.ShowWarning:
-				Add("Vorwarnung", $"Seit {settings.IdleMinutes} Min arbeitet nichts – {actionName} in {settings.WarningSeconds} s");
+				Add("Vorwarnung", $"Seit {quietFor} keine Eingabe und keine Arbeit – {actionName} in {(int)Math.Round((_engine.WarningUntil!.Value - now).TotalSeconds)} s (Countdown {settings.IdleMinutes} Min)");
 				ShowWarning(_engine.WarningUntil!.Value, actionName);
 				break;
 			case EngineCommand.CloseWarning:
@@ -129,11 +130,11 @@ internal sealed class StandbyAgent : ApplicationContext {
 				Add("Vorwarnung abgebrochen", _engine.LastMessage ?? "");
 				break;
 			case EngineCommand.LogTest:
-				Add("Testmodus: jetzt wäre Standby ausgelöst worden", $"Seit {settings.IdleMinutes} Min arbeitet nichts ({Describe(load)})");
+				Add("Testmodus: jetzt wäre Standby ausgelöst worden", $"Countdown {settings.IdleMinutes} Min abgelaufen – seit {quietFor} keine Eingabe und keine Arbeit ({Describe(load)})");
 				break;
 			case EngineCommand.Sleep:
 				CloseWarning();
-				Add(settings.Action == "hibernate" ? "Ruhezustand ausgelöst" : "Standby ausgelöst", $"Seit {settings.IdleMinutes} Min arbeitet nichts ({Describe(load)})");
+				Add(settings.Action == "hibernate" ? "Ruhezustand ausgelöst" : "Standby ausgelöst", $"Countdown {settings.IdleMinutes} Min abgelaufen, keine Eingabe und keine Arbeit ({Describe(load)})");
 				break;
 		}
 		if (before != _engine.Phase && command == EngineCommand.None && before is StandbyPhase.Holding && _engine.Phase == StandbyPhase.Calm)
@@ -141,12 +142,20 @@ internal sealed class StandbyAgent : ApplicationContext {
 
 		WriteStatus(now, fileSettings, busy, load, inputs.InputIdleSeconds, requests);
 		UpdateTray(busy);
+		ScheduleNext(now, settings);
 
 		if (command == EngineCommand.Sleep) {
 			Thread.Sleep(1000);
 			if (!Win32.Suspend(settings.Action == "hibernate"))
 				Add("Standby fehlgeschlagen", $"Windows-Fehler {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
 		}
+	}
+
+	/// <summary>Steht Vorwarnung oder Standby vor der nächsten regulären Prüfung an, genau dann prüfen.</summary>
+	private void ScheduleNext(DateTimeOffset now, StandbySettings settings) {
+		var due = _engine.NextDue(settings) is { } d ? d - now : Tick;
+		if (due < Tick)
+			_timer.Change(due < TimeSpan.FromMilliseconds(500) ? TimeSpan.FromMilliseconds(500) : due, Tick);
 	}
 
 	private static string Describe(LoadMetrics? l) =>
@@ -158,7 +167,7 @@ internal sealed class StandbyAgent : ApplicationContext {
 		_warning.Cancelled += () => {
 			lock (_gate)
 				_engine.Cancel(DateTimeOffset.UtcNow, "Pop-up am PC");
-			Add("Vorwarnung abgebrochen", "am PC – Wartezeit beginnt von vorn");
+			Add("Vorwarnung abgebrochen", "am PC – Countdown beginnt von vorn");
 		};
 		_warning.FormClosed += (_, _) => _warning = null;
 		_warning.Show();
@@ -172,7 +181,7 @@ internal sealed class StandbyAgent : ApplicationContext {
 			StandbyPhase.Holding => "Mindestlaufzeit",
 			StandbyPhase.KeepAwake => "Wach halten aktiv",
 			StandbyPhase.Busy => $"Arbeitet: {busy.FirstOrDefault()?.What}",
-			StandbyPhase.Calm => "Alles ruhig – Wartezeit läuft",
+			StandbyPhase.Calm => "Alles ruhig – Countdown läuft",
 			StandbyPhase.Warning => "Vorwarnung läuft",
 			StandbyPhase.TestFired => "Testmodus: hätte ausgelöst",
 			_ => _engine.Phase.ToString()

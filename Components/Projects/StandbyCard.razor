@@ -50,8 +50,9 @@
                     break;
                 case StandbyPhase.Calm:
                     var left = st.FiresAt is { } f ? f - DateTimeOffset.UtcNow : TimeSpan.Zero;
+                    var lead = StandbyEngine.WarningLead(st.Settings);
                     <i class="bi bi-hourglass-split"></i>
-                    <div><b>Alles ruhig.</b> <span>@(st.Settings.TestMode ? "Testmodus: Protokolleintrag" : "Vorwarnung") in @Countdown(left) – solange nichts anfängt.</span></div>
+                    <div><b>Alles ruhig.</b> <span>@(st.Settings.TestMode ? $"Testmodus: Protokolleintrag in {Countdown(left)}" : $"{(st.Settings.Action == "hibernate" ? "Ruhezustand" : "Standby")} in {Countdown(left)}, Vorwarnung in {Countdown(left - lead)}") – solange niemand Maus/Tastatur benutzt und nichts anfängt.</span></div>
                     break;
                 case StandbyPhase.Warning:
                     var w = st.WarningUntil is { } u ? u - DateTimeOffset.UtcNow : TimeSpan.Zero;
@@ -91,10 +92,9 @@
                         <button class="seg-btn @(_form.Action == "hibernate" ? "active" : "")" @onclick='() => _form.Action = "hibernate"'>Ruhezustand</button>
                     </div></div>
                 <div class="standby-grid">
-                    <label>Ruhe am Stück <span><input type="number" min="1" max="240" @bind="_form.IdleMinutes" /> Min</span></label>
-                    <label>Vorwarnung <span><input type="number" min="10" max="900" step="5" @bind="_form.WarningSeconds" /> s</span></label>
+                    <label title="Ein einziger Countdown: startet bei der letzten Maus-/Tastatureingabe bzw. wenn nichts mehr arbeitet; die Vorwarnung ist darin enthalten.">Countdown bis Standby <span><input type="number" min="1" max="240" @bind="_form.IdleMinutes" /> Min</span></label>
+                    <label title="Die letzten Sekunden des Countdowns, abbrechbar.">davon Vorwarnung <span><input type="number" min="10" max="900" step="5" @bind="_form.WarningSeconds" /> s</span></label>
                     <label>Mindestlaufzeit <span><input type="number" min="0" max="240" @bind="_form.MinUptimeMinutes" /> Min</span></label>
-                    <label>Keine Eingabe seit <span><input type="number" min="1" max="240" @bind="_form.InputIdleMinutes" /> Min</span></label>
                     <label>CPU unter <span><input type="number" min="1" max="100" @bind="_form.CpuPercent" /> %</span></label>
                     <label>GPU unter <span><input type="number" min="1" max="100" @bind="_form.GpuPercent" /> %</span></label>
                     <label>Datenträger unter <span><input type="number" min="0.1" step="0.5" @bind="_form.DiskMBps" /> MB/s</span></label>
@@ -147,7 +147,6 @@
         public int IdleMinutes { get; set; }
         public int WarningSeconds { get; set; }
         public int MinUptimeMinutes { get; set; }
-        public int InputIdleMinutes { get; set; }
         public double CpuPercent { get; set; }
         public double GpuPercent { get; set; }
         public double DiskMBps { get; set; }
@@ -188,13 +187,13 @@
 
     private void LoadForm(StandbySettings s) => _form = new Form {
         Enabled = s.Enabled, TestMode = s.TestMode, Action = s.Action, IdleMinutes = s.IdleMinutes, WarningSeconds = s.WarningSeconds,
-        MinUptimeMinutes = s.MinUptimeMinutes, InputIdleMinutes = s.InputIdleMinutes, CpuPercent = s.CpuPercent, GpuPercent = s.GpuPercent,
+        MinUptimeMinutes = s.MinUptimeMinutes, CpuPercent = s.CpuPercent, GpuPercent = s.GpuPercent,
         DiskMBps = s.DiskMBps, NetMBps = s.NetMBps, Ignore = string.Join("\n", s.IgnoreRequests)
     };
 
     private StandbySettings FromForm(StandbySettings current) => current with {
         Enabled = _form.Enabled, TestMode = _form.TestMode, Action = _form.Action, IdleMinutes = _form.IdleMinutes,
-        WarningSeconds = _form.WarningSeconds, MinUptimeMinutes = _form.MinUptimeMinutes, InputIdleMinutes = _form.InputIdleMinutes,
+        WarningSeconds = _form.WarningSeconds, MinUptimeMinutes = _form.MinUptimeMinutes,
         CpuPercent = _form.CpuPercent, GpuPercent = _form.GpuPercent, DiskMBps = _form.DiskMBps, NetMBps = _form.NetMBps,
         IgnoreRequests = _form.Ignore.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
     };
@@ -235,7 +234,7 @@
         return KeepAwakeAsync(new DateTimeOffset(local) - DateTimeOffset.Now);
     }
 
-    private Task CancelAsync() => Run(by => Standby.CancelAsync($"{by} (Website)"), "Abgebrochen – die Wartezeit beginnt von vorn.");
+    private Task CancelAsync() => Run(by => Standby.CancelAsync($"{by} (Website)"), "Abgebrochen – der Countdown beginnt von vorn.");
 
     private async Task EnablePushAsync() {
         _push = await SafeJs("xkPush.enable");

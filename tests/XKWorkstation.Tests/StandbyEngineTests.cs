@@ -4,67 +4,181 @@ using XKStandby.Core;
 namespace XKWorkstation.Tests {
 	public sealed class StandbyEngineTests {
 		private static readonly DateTimeOffset T0 = new(2026, 12, 11, 2, 0, 0, TimeSpan.Zero);
-		private static readonly StandbySettings On = new() { Enabled = true, TestMode = false, IdleMinutes = 20, WarningSeconds = 60, MinUptimeMinutes = 15 };
+		/// <summary>Der gewünschte Produktivmodus: ein Countdown über 5 Minuten, Vorwarnung 60 s darin.</summary>
+		private static readonly StandbySettings On = new() { Enabled = true, TestMode = false, IdleMinutes = 5, WarningSeconds = 60, MinUptimeMinutes = 15 };
 		private static readonly BusyReason Work = new("Claude", "arbeitet");
 		private static readonly DateTimeOffset LongAwake = T0.AddHours(-2);
+		/// <summary>Letzte Eingabe lange her.</summary>
+		private const int NoInput = 3600;
 
-		[Fact]
-		public void Sleeps_only_after_idle_period_and_warning() {
-			var e = new StandbyEngine();
-			Assert.Equal(EngineCommand.None, e.Tick(T0, [], On, LongAwake));
-			Assert.Equal(StandbyPhase.Calm, e.Phase);
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(19), [], On, LongAwake));
-			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(20), [], On, LongAwake));
-			Assert.Equal(T0.AddMinutes(21), e.WarningUntil);
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(20.5), [], On, LongAwake));
-			Assert.Equal(EngineCommand.Sleep, e.Tick(T0.AddMinutes(21), [], On, LongAwake));
+		/// <summary>Trockenlauf: Ticks alle 15 s wie der Agent (plus pünktliche Zusatzprüfung zu NextDue).</summary>
+		private static List<(DateTimeOffset At, EngineCommand Cmd)> Run(StandbyEngine e, StandbySettings s, DateTimeOffset from, DateTimeOffset to,
+			Func<DateTimeOffset, IReadOnlyList<BusyReason>> busy, Func<DateTimeOffset, int> inputIdle) {
+			var log = new List<(DateTimeOffset, EngineCommand)>();
+			var t = from;
+			while (t <= to) {
+				var cmd = e.Tick(t, busy(t), s, LongAwake, inputIdle(t));
+				if (cmd != EngineCommand.None)
+					log.Add((t, cmd));
+				if (cmd == EngineCommand.Sleep)
+					break; // Hier würde der PC schlafen (im Test nur protokolliert).
+				var next = t.AddSeconds(15);
+				if (e.NextDue(s) is { } due && due > t && due < next)
+					next = due;
+				t = next;
+			}
+			return log;
 		}
 
 		[Fact]
-		public void Any_activity_resets_the_wait_and_closes_the_warning() {
+		public void One_countdown_of_five_minutes_including_the_warning() {
 			var e = new StandbyEngine();
-			e.Tick(T0, [], On, LongAwake);
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(10), [Work], On, LongAwake));
-			Assert.Null(e.CalmSince);
-			e.Tick(T0.AddMinutes(11), [], On, LongAwake);
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(30), [], On, LongAwake));
-			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(31), [], On, LongAwake));
-			Assert.Equal(EngineCommand.CloseWarning, e.Tick(T0.AddMinutes(31.5), [Work], On, LongAwake));
+			// Letzte Eingabe um T0, ab T0 arbeitet nichts mehr.
+			var log = Run(e, On, T0, T0.AddMinutes(10), _ => [], t => (int)(t - T0).TotalSeconds);
+			Assert.Equal([(T0.AddMinutes(4), EngineCommand.ShowWarning), (T0.AddMinutes(5), EngineCommand.Sleep)], log);
+		}
+
+		[Fact]
+		public void Countdown_starts_at_last_input_not_after_a_separate_input_deadline() {
+			var e = new StandbyEngine();
+			// Seit T0-10 arbeitet nichts; letzte Eingabe T0-3 -> nur noch 2 Minuten bis Standby, keine 15 + 5 Minuten.
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(-10), [], On, LongAwake, 600));
+			Assert.Equal(EngineCommand.None, e.Tick(T0, [], On, LongAwake, 180));
+			Assert.Equal(T0.AddMinutes(-3), e.CalmSince);
+			Assert.Equal(T0.AddMinutes(2), e.FiresAt(On));
+			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(1), [], On, LongAwake, 240));
+			Assert.Equal(T0.AddMinutes(2), e.WarningUntil);
+			Assert.Equal(EngineCommand.Sleep, e.Tick(T0.AddMinutes(2), [], On, LongAwake, 300));
+		}
+
+		[Fact]
+		public void Blockers_that_end_later_than_the_last_input_start_the_countdown() {
+			var e = new StandbyEngine();
+			e.Tick(T0, [Work], On, LongAwake, NoInput);
 			Assert.Equal(StandbyPhase.Busy, e.Phase);
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(1), [], On, LongAwake, NoInput));
+			Assert.Equal(T0.AddMinutes(1), e.CalmSince);
+			Assert.Equal(T0.AddMinutes(6), e.FiresAt(On));
 		}
 
 		[Fact]
-		public void Cancel_restarts_the_full_wait() {
+		public void Input_shortly_before_the_end_resets_the_countdown() {
 			var e = new StandbyEngine();
-			e.Tick(T0, [], On, LongAwake);
-			e.Tick(T0.AddMinutes(20), [], On, LongAwake);
-			Assert.True(e.Cancel(T0.AddMinutes(20.2), "Handy"));
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(21), [], On, LongAwake));
-			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(40.2), [], On, LongAwake));
+			var input = T0.AddSeconds(220); // kurz bevor die Vorwarnung käme
+			var log = Run(e, On, T0, T0.AddMinutes(15), _ => [], t => (int)(t - (t >= input ? input : T0)).TotalSeconds);
+			Assert.Equal([(input.AddMinutes(4), EngineCommand.ShowWarning), (input.AddMinutes(5), EngineCommand.Sleep)], log);
+		}
+
+		[Fact]
+		public void Input_during_the_warning_closes_it_and_restarts_from_that_input() {
+			var e = new StandbyEngine();
+			var input = T0.AddSeconds(290); // 10 s vor Ablauf
+			var log = Run(e, On, T0, T0.AddMinutes(15), _ => [], t => (int)(t - (t >= input ? input : T0)).TotalSeconds);
+			Assert.Equal([
+				(T0.AddMinutes(4), EngineCommand.ShowWarning),
+				(T0.AddSeconds(300), EngineCommand.CloseWarning), // erste Prüfung nach der Eingabe – kein Standby
+				(input.AddMinutes(4), EngineCommand.ShowWarning),
+				(input.AddMinutes(5), EngineCommand.Sleep)
+			], log);
+		}
+
+		[Fact]
+		public void Several_agents_any_one_working_blocks_and_resets() {
+			var e = new StandbyEngine();
+			BusyReason[] claudeA = [new("Claude", "Projekt A: arbeitet")], codex = [new("Codex", "Codex-Sitzung arbeitet")];
+			// Claude A bis +3 Min, Codex von +2 bis +7 Min, danach Ruhe.
+			IReadOnlyList<BusyReason> Busy(DateTimeOffset t) =>
+				[.. t < T0.AddMinutes(3) ? claudeA : [], .. t >= T0.AddMinutes(2) && t < T0.AddMinutes(7) ? codex : []];
+			var log = Run(e, On, T0, T0.AddMinutes(20), Busy, _ => NoInput);
+			Assert.Equal([(T0.AddMinutes(11), EngineCommand.ShowWarning), (T0.AddMinutes(12), EngineCommand.Sleep)], log);
+		}
+
+		[Fact]
+		public void Agent_starting_during_the_warning_cancels_it() {
+			var e = new StandbyEngine();
+			var log = Run(e, On, T0, T0.AddMinutes(4.5), t => t >= T0.AddSeconds(270) ? [Work] : [], _ => NoInput);
+			Assert.Equal([(T0.AddMinutes(4), EngineCommand.ShowWarning), (T0.AddSeconds(270), EngineCommand.CloseWarning)], log);
+			Assert.Equal(StandbyPhase.Busy, e.Phase);
+			Assert.Equal("Vorwarnung abgebrochen: arbeitet", e.LastMessage);
+		}
+
+		[Fact]
+		public void Unknown_agent_status_never_counts_down() {
+			var e = new StandbyEngine();
+			var unknown = ActivityRules.FindBusy(Quiet(T0) with { Claude = null }, On, out _);
+			var log = Run(e, On, T0, T0.AddHours(1), _ => unknown, _ => NoInput);
+			Assert.Empty(log);
+			Assert.Equal(StandbyPhase.Busy, e.Phase);
+			Assert.Null(e.CalmSince);
+		}
+
+		[Fact]
+		public void Cancel_restarts_the_full_countdown() {
+			var e = new StandbyEngine();
+			e.Tick(T0, [], On, LongAwake, NoInput);
+			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(4), [], On, LongAwake, NoInput));
+			Assert.True(e.Cancel(T0.AddMinutes(4.5), "Pop-up am PC"));
+			Assert.Equal(StandbyPhase.Calm, e.Phase);
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(5), [], On, LongAwake, NoInput));
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(8.4), [], On, LongAwake, NoInput));
+			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(8.5), [], On, LongAwake, NoInput));
+			Assert.Equal(EngineCommand.Sleep, e.Tick(T0.AddMinutes(9.5), [], On, LongAwake, NoInput));
+		}
+
+		[Fact]
+		public void Late_check_still_shows_the_full_warning() {
+			var e = new StandbyEngine();
+			e.Tick(T0, [], On, LongAwake, NoInput);
+			Assert.Equal(EngineCommand.ShowWarning, e.Tick(T0.AddMinutes(4.9), [], On, LongAwake, NoInput));
+			Assert.Equal(T0.AddMinutes(5.9), e.WarningUntil);
+		}
+
+		[Fact]
+		public void Input_jitter_does_not_cancel_or_shift() {
+			var e = new StandbyEngine();
+			var input = T0.AddMinutes(-1);
+			e.Tick(T0.AddMinutes(-2), [], On, LongAwake, NoInput);
+			e.Tick(T0, [], On, LongAwake, 60);
+			// InputIdleSeconds wird ganzzahlig gemeldet: 1 s Unschärfe darf nichts verschieben.
+			e.Tick(T0.AddSeconds(15.6), [], On, LongAwake, 74);
+			Assert.Equal(input, e.CalmSince);
 		}
 
 		[Fact]
 		public void Test_mode_only_logs_once_per_calm_period() {
 			var e = new StandbyEngine();
 			var test = On with { TestMode = true };
-			e.Tick(T0, [], test, LongAwake);
-			Assert.Equal(EngineCommand.LogTest, e.Tick(T0.AddMinutes(20), [], test, LongAwake));
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(60), [], test, LongAwake));
-			e.Tick(T0.AddMinutes(61), [Work], test, LongAwake);
-			e.Tick(T0.AddMinutes(62), [], test, LongAwake);
-			Assert.Equal(EngineCommand.LogTest, e.Tick(T0.AddMinutes(82), [], test, LongAwake));
+			e.Tick(T0, [], test, LongAwake, NoInput);
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(4), [], test, LongAwake, NoInput));
+			Assert.Equal(EngineCommand.LogTest, e.Tick(T0.AddMinutes(5), [], test, LongAwake, NoInput));
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(60), [], test, LongAwake, NoInput));
+			// Neue Eingabe -> neue Ruhephase.
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddMinutes(61), [], test, LongAwake, 0));
+			Assert.Equal(EngineCommand.LogTest, e.Tick(T0.AddMinutes(66), [], test, LongAwake, 300));
+			e.Tick(T0.AddMinutes(67), [Work], test, LongAwake, NoInput);
+			e.Tick(T0.AddMinutes(68), [], test, LongAwake, NoInput);
+			Assert.Equal(EngineCommand.LogTest, e.Tick(T0.AddMinutes(73), [], test, LongAwake, NoInput));
 		}
 
 		[Fact]
 		public void Holds_off_while_disabled_kept_awake_or_just_woken() {
 			var e = new StandbyEngine();
-			Assert.Equal(EngineCommand.None, e.Tick(T0.AddHours(5), [], On with { Enabled = false }, LongAwake));
+			Assert.Equal(EngineCommand.None, e.Tick(T0.AddHours(5), [], On with { Enabled = false }, LongAwake, NoInput));
 			Assert.Equal(StandbyPhase.Off, e.Phase);
-			e.Tick(T0, [], On with { KeepAwakeUntil = T0.AddHours(1) }, LongAwake);
+			e.Tick(T0, [], On with { KeepAwakeUntil = T0.AddHours(1) }, LongAwake, NoInput);
 			Assert.Equal(StandbyPhase.KeepAwake, e.Phase);
-			e.Tick(T0, [], On, T0.AddMinutes(-5));
+			e.Tick(T0, [], On, T0.AddMinutes(-5), NoInput);
 			Assert.Equal(StandbyPhase.Holding, e.Phase);
 			Assert.Null(e.CalmSince);
+		}
+
+		[Fact]
+		public void Next_due_points_at_warning_and_sleep() {
+			var e = new StandbyEngine();
+			e.Tick(T0, [], On, LongAwake, NoInput);
+			Assert.Equal(T0.AddMinutes(4), e.NextDue(On));
+			e.Tick(T0.AddMinutes(4), [], On, LongAwake, NoInput);
+			Assert.Equal(T0.AddMinutes(5), e.NextDue(On));
 		}
 
 		private static ActivityInputs Quiet(DateTimeOffset now) => new() {
@@ -94,7 +208,8 @@ namespace XKWorkstation.Tests {
 				PowerRequests = ["SYSTEM: [PROCESS] chrome.exe – Audio wird wiedergegeben", "SYSTEM: [DRIVER] Realtek Audio"]
 			};
 			var busy = ActivityRules.FindBusy(high, On with { IgnoreRequests = ["realtek"] }, out _);
-			Assert.Equal(1, busy.Count(b => b.Kind == "Eingabe"));
+			// Eingabe ist keine eigene Frist mehr, sondern setzt den einen Countdown zurück (siehe Engine-Tests).
+			Assert.DoesNotContain(busy, b => b.Kind == "Eingabe");
 			Assert.Equal(4, busy.Count(b => b.Kind == "Last"));
 			Assert.Single(busy, b => b.Kind == "Windows");
 		}
@@ -174,6 +289,41 @@ namespace XKWorkstation.Tests {
 			Assert.Equal(10, s.WarningSeconds);
 			Assert.Equal(1, s.IdleMinutes);
 			Assert.Equal("sleep", s.Action);
+			// Vorwarnung liegt im Countdown: nie länger als er.
+			Assert.Equal(60, StandbySettings.Clamp(new StandbySettings { IdleMinutes = 1, WarningSeconds = 300 }).WarningSeconds);
+			Assert.Equal(60, StandbySettings.Clamp(new StandbySettings { IdleMinutes = 5, WarningSeconds = 60 }).WarningSeconds);
+		}
+
+		[Fact]
+		public void Web_settings_stay_authoritative_and_old_files_keep_the_mode() {
+			var dir = Directory.CreateTempSubdirectory("xkstandby-");
+			try {
+				// Alte Website-Datei mit der früheren separaten Eingabefrist: Modus bleibt, die Frist fällt weg.
+				var file = Path.Combine(dir.FullName, "standby.json");
+				File.WriteAllText(file, """{"enabled":true,"testMode":false,"idleMinutes":5,"warningSeconds":60,"minUptimeMinutes":15,"action":"sleep","inputIdleMinutes":15,"ignoreRequests":["Realtek"]}""");
+				var desired = XKWorkstation.Services.Standby.StandbyService.Load(file);
+				Assert.True(desired.Enabled);
+				Assert.False(desired.TestMode);
+				Assert.Equal(5, desired.IdleMinutes);
+				Assert.Equal(60, desired.WarningSeconds);
+				Assert.DoesNotContain("inputIdle", JsonSerializer.Serialize(desired, StandbyJson.Options));
+
+				// Status eines alten Agents (mit inputIdleMinutes) gilt nach dem Lesen als synchron – keine Schleife.
+				var oldAgent = JsonSerializer.Deserialize<StandbyStatus>(
+					"""{"phase":"Busy","settings":{"enabled":true,"testMode":false,"idleMinutes":5,"warningSeconds":60,"minUptimeMinutes":15,"action":"sleep","inputIdleMinutes":15,"ignoreRequests":["Realtek"]}}""",
+					StandbyJson.Options)!;
+				Assert.True(XKWorkstation.Services.Standby.StandbyService.Same(oldAgent.Settings, desired));
+
+				// Lokal am PC geänderte Werte weichen ab -> die Website schreibt ihre (maßgeblichen) Einstellungen zurück.
+				Assert.False(XKWorkstation.Services.Standby.StandbyService.Same(desired with { IdleMinutes = 20 }, desired));
+				Assert.False(XKWorkstation.Services.Standby.StandbyService.Same(desired with { TestMode = true }, desired));
+				// Was die Website schreibt, liest der Agent unverändert wieder (Rundreise).
+				var written = JsonSerializer.Serialize(desired, StandbyJson.Options);
+				var readByAgent = StandbySettings.Clamp(JsonSerializer.Deserialize<StandbySettings>(written, StandbyJson.Options)!);
+				Assert.True(XKWorkstation.Services.Standby.StandbyService.Same(readByAgent, desired));
+			} finally {
+				dir.Delete(true);
+			}
 		}
 	}
 }

@@ -12,9 +12,9 @@ public sealed record StandbySettings {
 	public bool Enabled { get; init; }
 	/// <summary>Testmodus: Statt Standby wird nur protokolliert, dass jetzt ausgelöst worden wäre.</summary>
 	public bool TestMode { get; init; } = true;
-	/// <summary>So lange muss am Stück alles ruhig sein.</summary>
-	public int IdleMinutes { get; init; } = 20;
-	/// <summary>Länge der Vorwarnung (Pop-up mit Countdown) vor dem Standby.</summary>
+	/// <summary>Der eine Countdown: so lange muss am Stück alles ruhig sein (keine Eingabe, keine Arbeit), Vorwarnung eingeschlossen.</summary>
+	public int IdleMinutes { get; init; } = 5;
+	/// <summary>Länge der Vorwarnung (Pop-up mit Countdown) – die letzten Sekunden des Countdowns.</summary>
 	public int WarningSeconds { get; init; } = 60;
 	/// <summary>Mindestlaufzeit nach Start oder Aufwachen.</summary>
 	public int MinUptimeMinutes { get; init; } = 15;
@@ -23,8 +23,6 @@ public sealed record StandbySettings {
 	/// <summary>Bis hierhin wird nie ausgelöst ("Wach halten bis …").</summary>
 	public DateTimeOffset? KeepAwakeUntil { get; init; }
 
-	/// <summary>Maus/Tastatur innerhalb dieser Zeit = jemand sitzt davor.</summary>
-	public int InputIdleMinutes { get; init; } = 15;
 	public double CpuPercent { get; init; } = 15;
 	public double GpuPercent { get; init; } = 10;
 	public double DiskMBps { get; init; } = 5;
@@ -36,9 +34,9 @@ public sealed record StandbySettings {
 
 	public static StandbySettings Clamp(StandbySettings s) => s with {
 		IdleMinutes = Math.Clamp(s.IdleMinutes, 1, 240),
-		WarningSeconds = Math.Clamp(s.WarningSeconds, 10, 900),
+		// Die Vorwarnung liegt innerhalb des Countdowns, kann also nicht länger sein als er.
+		WarningSeconds = Math.Clamp(s.WarningSeconds, 10, Math.Min(900, Math.Clamp(s.IdleMinutes, 1, 240) * 60)),
 		MinUptimeMinutes = Math.Clamp(s.MinUptimeMinutes, 0, 240),
-		InputIdleMinutes = Math.Clamp(s.InputIdleMinutes, 1, 240),
 		LoadWindowSeconds = Math.Clamp(s.LoadWindowSeconds, 30, 900),
 		Action = s.Action == "hibernate" ? "hibernate" : "sleep",
 		IgnoreRequests = s.IgnoreRequests ?? []
@@ -57,7 +55,7 @@ public enum StandbyPhase {
 	KeepAwake,
 	/// <summary>Etwas arbeitet.</summary>
 	Busy,
-	/// <summary>Alles ruhig, Wartezeit läuft.</summary>
+	/// <summary>Alles ruhig, Countdown läuft.</summary>
 	Calm,
 	/// <summary>Vorwarnung läuft, Pop-up ist offen.</summary>
 	Warning,
